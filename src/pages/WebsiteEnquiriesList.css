@@ -11,11 +11,13 @@ main.website-enquiries { padding: 16px; background: #f0f2f5; min-height: 100vh; 
 .website-enquiries .we-header { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding-bottom: 12px; border-bottom: 1px solid #f0f0f0; }
 .website-enquiries.we-actions, .website-enquiries .we-actions { display: flex; align-items: center; gap: 12px; }
 .website-enquiries h1 { font-size: 16px; margin: 0; font-weight: 700; }
-.website-enquiries .we-tabs { display: flex; border-bottom: 1px solid #e8e8e8; margin-bottom: 14px; }
+.website-enquiries .we-tabs { display: flex; flex-wrap: wrap; border-bottom: 1px solid #e8e8e8; margin-bottom: 14px; }
 .website-enquiries .we-tabs button { padding: 10px 24px; border: 0; border-bottom: 2px solid transparent; border-radius: 0; color: #666; margin-bottom: -1px; font-size: 13px; }
 .website-enquiries .we-tabs button.active { font-weight: 700; color: #1f3864; border-bottom-color: #1f3864; }
-.website-enquiries .we-filters { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0 12px; }
+.website-enquiries .we-filters { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 14px 0 12px; }
 .website-enquiries .we-filters input { width: min(320px, 100%); }
+.website-enquiries .we-check { display: inline-flex; align-items: center; gap: 6px; color: #333; white-space: nowrap; }
+.website-enquiries .we-check input { width: auto; padding: 0; margin: 0; border: 0; background: transparent; }
 .website-enquiries .we-table-wrap { overflow-x: auto; }
 .website-enquiries .we-table { width: 100%; border-collapse: collapse; font-size: 12px; }
 .website-enquiries .we-table th { text-align: left; background: #fafafa; color: #444; padding: 9px 8px; white-space: nowrap; border-bottom: 1px solid #e8e8e8; }
@@ -27,8 +29,18 @@ main.website-enquiries { padding: 16px; background: #f0f2f5; min-height: 100vh; 
 .website-enquiries .we-preview { max-width: 240px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .website-enquiries .we-status { display: inline-block; white-space: nowrap; padding: 2px 8px; border-radius: 3px; }
 .website-enquiries .we-status-new { background: #e6f4ff; color: #0958d9; }
-.website-enquiries .we-status-read { background: #f0f5ff; color: #1f3864; }
+.website-enquiries .we-status-read,
+.website-enquiries .we-status-in_progress { background: #fff7e6; color: #d46b08; }
+.website-enquiries .we-status-quoted { background: #f9f0ff; color: #531dab; }
+.website-enquiries .we-status-won { background: #f6ffed; color: #237804; }
+.website-enquiries .we-status-lost { background: #fff1f0; color: #a8071a; }
 .website-enquiries .we-status-archived { background: #f5f5f5; color: #777; }
+.website-enquiries .we-source { display: inline-block; white-space: nowrap; margin-bottom: 4px; padding: 2px 8px; border-radius: 3px; font-weight: 600; }
+.website-enquiries .we-source-ai { background: #f9f0ff; color: #531dab; }
+.website-enquiries .we-source-search { background: #e6f4ff; color: #0958d9; }
+.website-enquiries .we-source-direct { background: #f6ffed; color: #237804; }
+.website-enquiries .we-source-other { background: #f5f5f5; color: #666; }
+.website-enquiries .we-code { margin-top: 4px; color: #888; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 .website-enquiries .we-table td.we-empty { text-align: center; padding: 40px; color: #888; cursor: default; }
 .website-enquiries .we-error { padding: 10px; margin: 10px 0; background: #fff1f0; color: #a8071a; overflow-wrap: anywhere; }
 .website-enquiries .we-pagination { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 8px; margin-top: 14px; color: #888; }
@@ -36,14 +48,22 @@ main.website-enquiries { padding: 16px; background: #f0f2f5; min-height: 100vh; 
 .website-enquiries .we-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 20px; margin: 0 0 18px; }
 .website-enquiries .we-fields dt { color: #888; margin-bottom: 4px; }
 .website-enquiries .we-fields dd { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.website-enquiries .we-span { grid-column: 1 / -1; }
 .website-enquiries h2 { font-size: 12px; font-weight: 500; margin: 12px 0 6px; color: #888; }
 .website-enquiries .we-content { white-space: pre-wrap; overflow-wrap: anywhere; background: #fafafa; padding: 10px; border: 1px solid #eee; }
 .website-enquiries .we-label { display: flex; flex-direction: column; gap: 6px; margin-top: 16px; color: #666; }
-.website-enquiries .we-label select { align-self: flex-start; min-width: 130px; }
+.website-enquiries .we-label select { align-self: flex-start; min-width: 160px; }
+.website-enquiries .we-split { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 20px; }
+.website-enquiries .we-timeline { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.website-enquiries .we-followup { border-left: 3px solid #1f3864; background: #fafafa; padding: 8px 10px; }
+.website-enquiries .we-followup header { display: flex; justify-content: space-between; gap: 12px; color: #888; margin-bottom: 4px; }
+.website-enquiries .we-followup header span { color: #1f3864; font-weight: 600; }
+.website-enquiries .we-timeline-empty { color: #888; padding: 8px 0; }
 .website-enquiries textarea { width: 100%; box-sizing: border-box; resize: vertical; }
 @media (max-width: 600px) {
   main.website-enquiries { padding: 8px; }
   .website-enquiries .we-card { padding: 12px; }
   .website-enquiries .we-tabs button { padding: 10px 14px; }
-  .website-enquiries .we-fields { grid-template-columns: minmax(0, 1fr); }
+  .website-enquiries .we-fields,
+  .website-enquiries .we-split { grid-template-columns: minmax(0, 1fr); }
 }

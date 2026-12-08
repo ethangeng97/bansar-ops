@@ -53,8 +53,8 @@ VALUES
 
 1. 「全部」显示该记录；可搜索邮箱、内容、地点、来源或 UTM，也可筛选类型。
 2. 查看详情，检查备货时间、箱型、内容及来源字段；仅查看不会自动改状态。
-3. 改为「已读」并填内部备注，点击「保存状态和备注」；切换「已读」或刷新确认保存。
-4. 改为「已归档」，在「已归档」和「全部」仍可找到；需要时可改回「新询盘」。
+3. 指定负责人。若原来是「新询盘」，保存后状态变为「跟进中」。内部备注仍可单独保存，不会清掉跟进记录。
+4. 在详情里「添加跟进」，时间线按时间追加一条；再改状态为「已报价 / 已成交 / 未成交 / 已归档」，对应页签里仍能找到。
 5. 以 customer / supplier / overseas_agent 账号检查入口隐藏且直接路由被拦截。数据库 RLS 同样限制直接 API 读取/更新；anon/authenticated 的 INSERT 应被拒绝。
 6. 列表每页 50 条，通过下一页读取后续记录；加载或保存出错时显示错误，不显示保存成功。
 
@@ -79,8 +79,14 @@ Worker 使用与 OPS 相同的 Supabase 项目，通过服务端 secret 中的 s
 | `email` | 必填，Worker 验证并整理后写入 |
 | `origin`, `destination`, `ready`, `equipment`, `details` | 可空文本；`ready` 保持文本，不强制日期格式 |
 | `page`, `utm_source`, `utm_medium`, `utm_campaign`, `country` | 可空文本，由表单上下文或 Worker 提供 |
-| `id`, `created_at`, `updated_at`, `status` | 默认由数据库生成；初始状态 `new` |
+| `referrer` | 可空文本。原始 `document.referrer`（或等价 URL）。RPC 截断到 2000 字符 |
+| `traffic_source` | 可空文本。归一化来源：`ai:chatgpt`、`ai:perplexity`、`ai:gemini`、`ai:copilot`、`ai:claude`、`ai:other`、`search:google`、`search:bing`、`direct`、`other`。RPC 转小写并截断到 64 字符 |
+| `id`, `created_at`, `updated_at`, `status` | 默认由数据库生成；初始状态 `new`。公开提交不要传 `assigned_to` 或跟进内容 |
 | `notes` | OPS 内部备注，公开提交不接收 |
+
+流量来源列由 `migrations/043_website_enquiry_traffic_source.sql` 追加。该文件同时给 `submit_website_enquiry` 增加 `referrer`、`traffic_source` 两个默认 NULL 的参数；旧调用可以不传。写密钥校验不变。
+
+负责人、状态流转和跟进时间线由 `migrations/044_website_enquiry_followups.sql` 追加。044 不修改 `submit_website_enquiry`。在 SQL Editor 中于 042、043 之后执行 044。状态取值为 `new`、`in_progress`、`quoted`、`won`、`lost`、`archived`；已有 `read` 会改成 `in_progress`。
 
 Worker 应仅白名单映射公开字段，检查请求、邮箱和长度，并配置公开入口的限流/反垃圾措施。以数据库实际写入成功作为官网成功提示的条件；写入失败不能返回假成功。本期不调用邮件服务。
 

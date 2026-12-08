@@ -136,34 +136,14 @@ export default function App() {
   // ── 未登录：显示登录页 ──
   if (!user) {
     return (
-      <div className="tms-login">
-        <div className="tms-login-box">
-          <div className="ttl">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M3 16l9-13 9 13"/>
-              <path d="M3 16l9 5 9-5"/>
-              <path d="M3 16v3l9 5 9-5v-3"/>
-            </svg>
-            Bansar OPS
-          </div>
-          <div className="sub">班萨（宁波）国际货运代理有限公司</div>
-          {authError && <div className="err">{authError}</div>}
-          <input
-            placeholder="邮箱 / Email"
-            value={email}
-            onChange={e => setEmail(e.target.value)}
-            onKeyDown={e => e.key === "Enter" && login()}
-          />
-          <input
-            placeholder="密码 / Password"
-            type="password"
-            value={password}
-            onChange={e => setPassword(e.target.value)}
-            onKeyDown={e => e.key === "Enter" && login()}
-          />
-          <button onClick={login}>登 录</button>
-        </div>
-      </div>
+      <LoginScreen
+        email={email}
+        password={password}
+        authError={authError}
+        onEmail={setEmail}
+        onPassword={setPassword}
+        onSubmit={login}
+      />
     );
   }
 
@@ -439,6 +419,61 @@ export default function App() {
     />
   );
   }
+}
+
+function LoginScreen({ email, password, authError, onEmail, onPassword, onSubmit }) {
+  return (
+    <div className="tms-login">
+      <form
+        className="tms-login-box"
+        aria-label="Client login"
+        onSubmit={(e) => {
+          e.preventDefault();
+          onSubmit();
+        }}
+      >
+        <img
+          className="logo"
+          src="/assets/bansar-logo.png"
+          alt="BanSar"
+          width="768"
+          height="253"
+        />
+        <p className="eyebrow">
+          <span className="dot" aria-hidden="true" />
+          Client login
+        </p>
+        <h1>BanSar OPS</h1>
+        <p className="sub">班萨（宁波）国际货运代理有限公司</p>
+        {authError && <div className="err" role="alert">{authError}</div>}
+        <label className="field">
+          <span>邮箱 / Email</span>
+          <input
+            name="email"
+            autoComplete="username"
+            inputMode="email"
+            spellCheck={false}
+            value={email}
+            onChange={e => onEmail(e.target.value)}
+          />
+        </label>
+        <label className="field">
+          <span>密码 / Password</span>
+          <input
+            type="password"
+            name="password"
+            autoComplete="current-password"
+            value={password}
+            onChange={e => onPassword(e.target.value)}
+          />
+        </label>
+        <button type="submit">登录</button>
+        <p className="home-link">
+          <a href="https://bansargroup.com/">bansargroup.com</a>
+        </p>
+      </form>
+    </div>
+  );
 }
 
 function PageLoading() {

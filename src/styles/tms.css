@@ -747,79 +747,203 @@
 
 /* ═══════════════════════════════════════════════════════════════
    登录页 (Login)
+   BanSar marketing brand — bansargroup.com
+   navy #0B1F3A, orange #F08519 (navy label, same as the site CTA),
+   ocean eyebrow #0F4C81, contact-form controls.
+   Fonts are latin subsets only; Chinese falls through the stack.
    ═══════════════════════════════════════════════════════════════ */
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 400 700;
+  font-display: swap;
+  src: url("/fonts/inter-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Plus Jakarta Sans";
+  font-style: normal;
+  font-weight: 700 800;
+  font-display: swap;
+  src: url("/fonts/plus-jakarta-sans-latin.woff2") format("woff2");
+  unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
 .tms-login {
+  --login-navy: #0B1F3A;
+  --login-navy-ink: #071324;
+  --login-orange: #F08519;
+  --login-orange-hover: #D9720E;
+  --login-ocean: #0F4C81;
+  --login-focus: #0079B9;
+  --login-border: #789CB0;
+  --login-muted: #64748B;
+  --login-ink: #102B3A;
+  position: fixed;
+  inset: 0;
+  overflow: auto;
   display: flex;
+  flex-direction: column;
   align-items: center;
-  justify-content: center;
-  height: 100vh;
-  background: linear-gradient(135deg, #1990FF 0%, #0e7fe6 100%);
-  font-family: var(--tms-font);
+  padding: 32px 16px;
+  background-color: #fff;
+  background-image:
+    linear-gradient(to right, rgba(15, 23, 42, .032) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(15, 23, 42, .032) 1px, transparent 1px);
+  background-size: 40px 40px;
+  font-family: Inter, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+  color: var(--login-ink);
 }
+.tms-login * { box-sizing: border-box; }
 .tms-login-box {
+  width: min(420px, 100%);
+  margin: auto 0;
+  flex-shrink: 0;
   background: #fff;
-  border-radius: 8px;
-  padding: 36px 32px 28px;
-  width: 360px;
-  box-shadow: 0 8px 30px rgba(0,0,0,.18);
+  border: 1px solid rgba(226, 232, 240, .9);
+  border-radius: 16px;
+  padding: 32px 28px 22px;
+  box-shadow: 0 20px 40px -12px rgba(11, 31, 58, .12), 0 4px 20px -2px rgba(11, 31, 58, .05);
 }
-.tms-login-box .ttl {
-  font-size: 20px;
-  font-weight: 700;
-  text-align: center;
-  margin-bottom: 4px;
-  color: #222;
+.tms-login-box .logo {
+  display: block;
+  width: 168px;
+  height: auto;
+  margin: 0 auto 18px;
+}
+.tms-login-box .eyebrow {
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 8px;
-}
-.tms-login-box .ttl svg { width: 24px; height: 24px; color: var(--tms-primary); }
-.tms-login-box .sub {
+  width: fit-content;
+  margin: 0 auto 14px;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background: #F0F9FF;
+  border: 1px solid rgba(2, 132, 199, .2);
+  color: var(--login-ocean);
   font-size: 11px;
-  color: #94a3b8;
+  font-weight: 700;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  line-height: 1.4;
+}
+.tms-login-box .eyebrow .dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--login-orange);
+  flex-shrink: 0;
+}
+.tms-login-box h1 {
+  margin: 0;
   text-align: center;
-  margin-bottom: 26px;
+  font-family: "Plus Jakarta Sans", Inter, "PingFang SC", "Microsoft YaHei", sans-serif;
+  font-size: 28px;
+  font-weight: 800;
+  letter-spacing: -.02em;
+  line-height: 1.15;
+  color: var(--login-navy);
+}
+.tms-login-box .sub {
+  margin: 8px 0 22px;
+  text-align: center;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--login-muted);
 }
 .tms-login-box .err {
-  background: #fef2f2;
-  color: #dc2626;
-  padding: 8px 10px;
-  border-radius: 4px;
-  font-size: 12px;
-  margin-bottom: 12px;
-  border: 1px solid #fecaca;
+  background: #FEF2F2;
+  color: #B91C1C;
+  padding: 10px 12px;
+  border-radius: 8px;
+  font-size: 13px;
+  line-height: 1.45;
+  margin: 0 0 14px;
+  border: 1px solid #FECACA;
+}
+.tms-login-box .field {
+  display: grid;
+  gap: 6px;
+  margin: 0 0 14px;
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--login-ink);
 }
 .tms-login-box input {
   width: 100%;
-  padding: 10px 12px;
-  border-radius: 4px;
-  border: 1px solid #d9d9d9;
-  font-size: 13px;
-  margin-bottom: 10px;
+  min-height: 44px;
+  margin: 0;
+  padding: .65rem .75rem;
+  border-radius: .55rem;
+  border: 1px solid var(--login-border);
+  background: #fff;
+  color: var(--login-ink);
+  font: inherit;
+  font-weight: 450;
   outline: none;
-  font-family: inherit;
-  transition: border-color .15s, box-shadow .15s;
+}
+.tms-login-box input:hover {
+  border-color: #5E869C;
 }
 .tms-login-box input:focus {
-  border-color: var(--tms-primary);
-  box-shadow: 0 0 0 2px rgba(25,144,255,.15);
+  border-color: var(--login-focus);
+}
+.tms-login-box input:focus-visible {
+  outline: 3px solid var(--login-focus);
+  outline-offset: 2px;
 }
 .tms-login-box button {
   width: 100%;
-  padding: 10px;
-  border-radius: 4px;
-  background: var(--tms-primary);
-  color: #fff;
-  font-size: 13px;
-  font-weight: 600;
+  min-height: 48px;
+  margin-top: 4px;
+  padding: .7rem 1.2rem;
   border: none;
-  cursor: pointer;
-  margin-top: 6px;
-  transition: background .15s;
+  border-radius: 12px;
+  background: var(--login-orange);
+  color: var(--login-navy-ink);
   font-family: inherit;
+  font-size: 15px;
+  font-weight: 700;
+  cursor: pointer;
+  box-shadow: 0 8px 20px -4px rgba(240, 133, 25, .35);
+  transition: background-color .15s, transform .15s;
 }
-.tms-login-box button:hover { background: var(--tms-primary-active); }
+.tms-login-box button:hover {
+  background: var(--login-orange-hover);
+  transform: translateY(-1px);
+}
+.tms-login-box button:active {
+  transform: translateY(0);
+}
+.tms-login-box button:focus-visible {
+  outline: 3px solid var(--login-ocean);
+  outline-offset: 3px;
+}
+.tms-login-box .home-link {
+  margin: 16px 0 0;
+  text-align: center;
+  font-size: 13px;
+}
+.tms-login-box .home-link a {
+  color: var(--login-ocean);
+  font-weight: 600;
+  text-decoration: none;
+}
+.tms-login-box .home-link a:hover {
+  color: var(--login-navy);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.tms-login-box .home-link a:focus-visible {
+  outline: 3px solid var(--login-ocean);
+  outline-offset: 3px;
+  border-radius: 4px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .tms-login-box button { transition: none; }
+  .tms-login-box button:hover { transform: none; }
+}
 
 /* ═══════════════════════════════════════════════════════════════
    占位页 (Placeholder for unimplemented modules)

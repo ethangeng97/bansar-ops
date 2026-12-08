@@ -31,6 +31,7 @@ const StatementDetail = lazy(() => import("./pages/StatementDetail.jsx"));
 const StatementImport = lazy(() => import("./pages/StatementImport.jsx"));
 const InvoicesList = lazy(() => import("./pages/InvoicesList.jsx"));
 const InvoiceRequestsList = lazy(() => import("./pages/InvoiceRequestsList.jsx"));
+const WebsiteEnquiriesList = lazy(() => import("./pages/WebsiteEnquiriesList.jsx"));
 const PaymentsList = lazy(() => import("./pages/PaymentsList.jsx"));
 const ChargesList = lazy(() => import("./pages/ChargesList.jsx"));
 const ChargesPrint = lazy(() => import("./pages/ChargesPrint.jsx"));
@@ -236,6 +237,11 @@ export default function App() {
   // #/invoice-requests 开票申请
   if (route === "invoice-requests") {
     return guard("invoice_requests", <InvoiceRequestsList user={user} onBack={() => { window.location.hash = ""; }} />);
+  }
+
+  // #/website-enquiries 官网询盘（内部员工）
+  if (route === "website-enquiries") {
+    return guard("website_enquiries", <WebsiteEnquiriesList onBack={() => { window.location.hash = ""; }} />);
   }
 
   // #/payments 收付款记录

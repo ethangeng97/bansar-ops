@@ -6,14 +6,14 @@
 
 const ALL_PAGES = [
   "dashboard", "orders", "charges", "billing", "payments",
-  "invoices", "invoice_requests", "documents", "settings", "manage", "user_admin",
+  "invoices", "invoice_requests", "website_enquiries", "documents", "settings", "manage", "user_admin",
 ];
 
 // 系统角色的默认 page_access（与 migration 028 种子保持一致；仅作回退用）
 const FALLBACK_PAGES = {
   admin:          ALL_PAGES,
-  operator:       ["dashboard", "orders", "charges", "documents"],
-  sales:          ["dashboard", "orders", "documents"],
+  operator:       ["dashboard", "orders", "charges", "documents", "website_enquiries"],
+  sales:          ["dashboard", "orders", "documents", "website_enquiries"],
   finance_ar:     ["dashboard", "orders", "charges", "billing", "payments", "invoices", "invoice_requests", "documents"],
   finance_ap:     ["dashboard", "orders", "charges", "billing", "payments", "invoices", "documents"],
   finance:        ["dashboard", "orders", "charges", "billing", "payments", "invoices", "invoice_requests", "documents"],
@@ -47,9 +47,15 @@ export function dataScopeOf(userOrRole) {
 
 // 接受 role 字符串(旧调用)或 user 对象(新调用)
 export function canAccessPage(userOrRole, page) {
-  if (roleOf(userOrRole) === "admin") return true;
+  const role = roleOf(userOrRole);
+  if (role === "admin") return true;
+  // 官网询盘只面向内部员工；外部角色即使误配了页面 key，也不显示入口。
+  if (page === "website_enquiries" && (
+    ["customer", "supplier", "overseas_agent"].includes(role)
+    || userOrRole?.profile?.roleDef?.is_internal === false
+  )) return false;
   const pages = pageAccessOf(userOrRole);
-  if (!pages) return true; // 未知角色 → fail-open（数据仍受 RLS 保护）
+  if (!pages) return page !== "website_enquiries"; // 询盘页未知角色不放行；其它页保留原回退
   return pages.includes(page);
 }
 

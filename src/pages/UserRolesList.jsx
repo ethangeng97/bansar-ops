@@ -14,6 +14,7 @@ const BRAND = "#1f3864";
 const ALL_PAGES = [
   ["dashboard", "工作台"], ["orders", "订单"], ["charges", "费用"], ["billing", "账单/对账单"],
   ["payments", "收付款"], ["invoices", "开票记录"], ["invoice_requests", "开票申请"],
+  ["website_enquiries", "官网询盘"],
   ["documents", "单证"], ["settings", "设置"], ["manage", "数据管理"], ["user_admin", "用户角色管理"],
 ];
 const SCOPES = [["all", "全部(应收+应付)"], ["ar", "仅应收"], ["ap", "仅应付"], ["none", "无财务数据"]];

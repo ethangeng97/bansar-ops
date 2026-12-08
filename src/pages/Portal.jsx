@@ -15,6 +15,7 @@ const HREF_PAGE = {
   "#/charges": "charges", "#/bills": "billing", "#/statements": "billing",
   "#/import-statement": "billing", "#/settlements": "billing",
   "#/invoices": "invoices", "#/invoice-requests": "invoice_requests", "#/payments": "payments",
+  "#/website-enquiries": "website_enquiries",
 };
 
 // ── 模块定义（左侧菜单） ──
@@ -41,6 +42,7 @@ const STAGES_SEA = [
 const NODES_SEA = {
   1: [
     { name: "客商录入维护", icon: "users",    href: "#/partners" },
+    { name: "官网询盘",     icon: "filelist", href: "#/website-enquiries" },
     { name: "业务类型设置", icon: "tag",      href: null, todo: "开发中" },
     { name: "费用项维护",   icon: "circle",   href: "#/charge_types" },
     { name: "汇率设置",     icon: "refresh",  href: "#/exchange_rates" },
@@ -321,6 +323,9 @@ export default function Portal({ user, onLogout }) {
           {role === "admin"
             ? <span className="mi" style={{ cursor: "pointer" }} onClick={() => { window.location.hash = "#/user-admin"; }} title="用户角色管理">管理部<span className="ar"></span></span>
             : <span className="mi">操作部<span className="ar"></span></span>}
+          {canAccessPage(user, "website_enquiries") && (
+            <a className="mi" href="#/website-enquiries" style={{ color: "inherit", textDecoration: "none" }}>官网询盘</a>
+          )}
           <span className="mi">简体中文<span className="ar"></span></span>
           <span className="mi" onClick={onLogout}>退出<span className="ar"></span></span>
         </div>

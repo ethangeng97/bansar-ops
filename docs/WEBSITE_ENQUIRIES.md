@@ -79,6 +79,10 @@ Worker 使用与 OPS 相同的 Supabase 项目，通过服务端 secret 中的 s
 | `email` | 必填，Worker 验证并整理后写入 |
 | `origin`, `destination`, `ready`, `equipment`, `details` | 可空文本；`ready` 保持文本，不强制日期格式 |
 | `page`, `utm_source`, `utm_medium`, `utm_campaign`, `country` | 可空文本，由表单上下文或 Worker 提供 |
+| `referrer` | 可空文本。原始 `document.referrer`（或等价 URL）。RPC 截断到 2000 字符 |
+| `traffic_source` | 可空文本。归一化来源：`ai:chatgpt`、`ai:perplexity`、`ai:gemini`、`ai:copilot`、`ai:claude`、`ai:other`、`search:google`、`search:bing`、`direct`、`other`。RPC 转小写并截断到 64 字符 |
+
+流量来源列由 `migrations/043_website_enquiry_traffic_source.sql` 追加。该文件同时给 `submit_website_enquiry` 增加 `referrer`、`traffic_source` 两个默认 NULL 的参数；旧调用可以不传。写密钥校验不变。在 SQL Editor 中于 042 之后执行 043。
 | `id`, `created_at`, `updated_at`, `status` | 默认由数据库生成；初始状态 `new` |
 | `notes` | OPS 内部备注，公开提交不接收 |
 

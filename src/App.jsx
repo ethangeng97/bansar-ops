@@ -11,6 +11,7 @@ import { setLang } from "./lib/i18n.js";
 import { Spinner } from "./components/ui.jsx";
 import { TmsPlaceholder } from "./components/tms.jsx";
 import "./styles/tms.css";
+import "./styles/ops-shell.css";
 
 const OrdersPage = lazy(() => import("./pages/Orders.jsx").then(m => ({ default: m.OrdersPage })));
 const SpotBookingsPage = lazy(() => import("./pages/SpotBookings.jsx").then(m => ({ default: m.SpotBookingsPage })));
@@ -221,7 +222,9 @@ export default function App() {
 
   // #/website-enquiries 官网询盘（内部员工）
   if (route === "website-enquiries") {
-    return guard("website_enquiries", <WebsiteEnquiriesList onBack={() => { window.location.hash = ""; }} />);
+    return guard("website_enquiries", (
+      <WebsiteEnquiriesList user={user} onLogout={logout} onBack={() => { window.location.hash = ""; }} />
+    ));
   }
 
   // #/payments 收付款记录

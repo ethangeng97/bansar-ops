@@ -3,6 +3,8 @@ import { useEffect, useState } from "react";
 import { supabase } from "../supabase.js";
 import { getCachedRef } from "../lib/ref-cache.js";
 import { ModalShell } from "../components/tms.jsx";
+import OpsShell from "../components/OpsShell.jsx";
+import { rememberPortalNav } from "../lib/portal-nav.js";
 import "./WebsiteEnquiriesList.css";
 
 const PAGE_SIZE = 50;
@@ -105,7 +107,7 @@ function SourceBadge({ source }) {
   );
 }
 
-export default function WebsiteEnquiriesList({ onBack }) {
+export default function WebsiteEnquiriesList({ user, onLogout, onBack }) {
   const [filters, setFilters] = useState(EMPTY_FILTERS);
   const [query, setQuery] = useState({ ...EMPTY_FILTERS, status: "all", page: 0 });
   const [refresh, setRefresh] = useState(0);
@@ -174,17 +176,40 @@ export default function WebsiteEnquiriesList({ onBack }) {
     setRefresh(n => n + 1);
   };
 
-  return (
-    <main className="website-enquiries">
-      <div className="we-card">
-        <header className="we-header">
-          <div className="we-actions">
-            {onBack && <button onClick={onBack}>← 返回</button>}
-            <h1>官网询盘</h1>
-          </div>
-          <button onClick={reload} disabled={loading}>刷新</button>
-        </header>
+  const leave = (tab, mod) => {
+    rememberPortalNav(tab, mod);
+    if (onBack) onBack();
+    else window.location.hash = "";
+  };
 
+  return (
+    <>
+    <OpsShell
+      user={user}
+      onLogout={onLogout}
+      tab="模块"
+      activeModule={null}
+      onTab={(t) => leave(t)}
+      onSelectModule={(m) => leave("模块", m.key)}
+    >
+      <div className="page-head">
+        <div>
+          <div className="title-row">
+            <h1>官网询盘</h1>
+            {!loading && !error && <span className="count">本页 {rows.length} 条</span>}
+          </div>
+        </div>
+        <div className="acts">
+          <button type="button" className="btn btn-tertiary" onClick={reload} disabled={loading}>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M20 12a8 8 0 1 1-2.34-5.66"/>
+              <path d="M20 4v5h-5"/>
+            </svg>
+            刷新
+          </button>
+        </div>
+      </div>
+      <div className="card website-enquiries">
         <div className="we-tabs" role="tablist" aria-label="询盘状态">
           {TABS.map(([key, label]) => (
             <button key={key} role="tab" aria-selected={query.status === key}
@@ -197,8 +222,13 @@ export default function WebsiteEnquiriesList({ onBack }) {
           e.preventDefault();
           changeQuery({ ...filters, keyword: filters.keyword.trim(), page: 0 });
         }}>
-          <input aria-label="搜索询盘" placeholder="邮箱 / 起运地 / 目的地 / 内容 / 来源"
-            value={filters.keyword} onChange={e => setFilters(f => ({ ...f, keyword: e.target.value }))} />
+          <span className="we-search">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
+              <circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/>
+            </svg>
+            <input aria-label="搜索询盘" placeholder="邮箱 / 起运地 / 目的地 / 内容 / 来源"
+              value={filters.keyword} onChange={e => setFilters(f => ({ ...f, keyword: e.target.value }))} />
+          </span>
           <select aria-label="询盘类型" value={filters.purpose}
             onChange={e => setFilters(f => ({ ...f, purpose: e.target.value }))}>
             <option value="">全部类型</option>
@@ -215,8 +245,8 @@ export default function WebsiteEnquiriesList({ onBack }) {
               onChange={e => changeQuery({ aiOnly: e.target.checked, page: 0 })} />
             仅 AI
           </label>
-          <button type="submit">查询</button>
-          <button type="button" onClick={() => {
+          <button type="submit" className="btn btn-primary">查询</button>
+          <button type="button" className="btn btn-tertiary" onClick={() => {
             setFilters(EMPTY_FILTERS);
             changeQuery({ ...EMPTY_FILTERS, aiOnly: false, assignee: "", page: 0 });
           }}>重置</button>
@@ -224,7 +254,7 @@ export default function WebsiteEnquiriesList({ onBack }) {
 
         {error && <div role="alert" className="we-error">{error}</div>}
         <div className="we-table-wrap" aria-busy={loading}>
-          <table className="we-table">
+          <table className="tbl">
             <thead>
               <tr>
                 <th>提交时间</th><th>类型</th><th>邮箱</th><th>起运地 → 目的地</th>
@@ -237,10 +267,10 @@ export default function WebsiteEnquiriesList({ onBack }) {
                 : !rows.length ? <tr><td colSpan={10} className="we-empty">暂无符合条件的询盘</td></tr>
                 : rows.map(row => (
                   <tr key={row.id} onClick={() => setSelected(row)}>
-                    <td className="we-nowrap">{dateTime(row.created_at)}</td>
+                    <td className="mono we-nowrap">{dateTime(row.created_at)}</td>
                     <td className="we-nowrap">{PURPOSE[row.purpose] || row.purpose}</td>
                     <td className="we-email">{row.email}</td>
-                    <td>{row.origin || "—"} → {row.destination || "—"}</td>
+                    <td className="route">{row.origin || "—"}<span className="a">→</span>{row.destination || "—"}</td>
                     <td>{row.ready || "—"}<br />{row.equipment || "—"}</td>
                     <td><div className="we-preview" title={row.details || ""}>{row.details || "—"}</div></td>
                     <td>
@@ -248,23 +278,27 @@ export default function WebsiteEnquiriesList({ onBack }) {
                       <div className="we-preview" title={row.page || ""}>{row.page || "—"}</div>
                       {row.country || "—"}
                     </td>
-                    <td className="we-nowrap">{assigneeLabel(staff, row.assigned_to)}</td>
+                    <td className={row.assigned_to ? "we-nowrap" : "we-nowrap we-unassigned"}>{assigneeLabel(staff, row.assigned_to)}</td>
                     <td><StatusBadge status={row.status} /></td>
-                    <td><button onClick={e => { e.stopPropagation(); setSelected(row); }}>查看详情</button></td>
+                    <td><button type="button" className="btn btn-link" onClick={e => { e.stopPropagation(); setSelected(row); }}>查看详情</button></td>
                   </tr>
                 ))}
             </tbody>
           </table>
         </div>
-        <footer className="we-pagination">
+        <footer className="pager">
           <span>第 {query.page + 1} 页 · 每页 {PAGE_SIZE} 条{!loading && !error ? ` · 本页 ${rows.length} 条` : ""}</span>
-          <button disabled={loading || query.page === 0} onClick={() => changeQuery({ page: query.page - 1 })}>上一页</button>
-          <button disabled={loading || !hasNext} onClick={() => changeQuery({ page: query.page + 1 })}>下一页</button>
+          <span className="pg">
+            <button type="button" className="btn btn-tertiary btn-sm" disabled={loading || query.page === 0} onClick={() => changeQuery({ page: query.page - 1 })}>上一页</button>
+            <span className="pn">{query.page + 1}</span>
+            <button type="button" className="btn btn-tertiary btn-sm" disabled={loading || !hasNext} onClick={() => changeQuery({ page: query.page + 1 })}>下一页</button>
+          </span>
         </footer>
       </div>
-      {selected && <EnquiryDetail key={selected.id} row={selected} staff={staff} onClose={() => setSelected(null)}
-        onSaved={() => { setSelected(null); reload(); }} />}
-    </main>
+    </OpsShell>
+    {selected && <EnquiryDetail key={selected.id} row={selected} staff={staff} onClose={() => setSelected(null)}
+      onSaved={() => { setSelected(null); reload(); }} />}
+    </>
   );
 }
 

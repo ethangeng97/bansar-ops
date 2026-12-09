@@ -12,6 +12,7 @@ import { Spinner } from "./components/ui.jsx";
 import { TmsPlaceholder } from "./components/tms.jsx";
 import "./styles/tms.css";
 import "./styles/ops-shell.css";
+import "./styles/order-workspace.css";
 
 const OrdersPage = lazy(() => import("./pages/Orders.jsx").then(m => ({ default: m.OrdersPage })));
 const SpotBookingsPage = lazy(() => import("./pages/SpotBookings.jsx").then(m => ({ default: m.SpotBookingsPage })));
@@ -409,6 +410,7 @@ export default function App() {
     return (
       <PageComponent
         user={user}
+        onLogout={logout}
         onBack={() => { window.location.hash = ""; }}
       />
     );

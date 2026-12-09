@@ -759,3 +759,37 @@ body:has(.ops) {
 .ops .website-enquiries .we-source-direct::before,
 .ops .website-enquiries .we-source-other::before { background: #C9CDD4; }
 .ops .website-enquiries tr:has(.we-empty) { cursor: default; }
+
+.ops-order-link { color: var(--blue); text-decoration: none; }
+.ops-order-link:hover { text-decoration: underline; }
+.ops-side button, .ops-top button.mi { font-family: inherit; background: transparent; border: 0; }
+.ops-top button.mi { font-size: inherit; }
+.ops-side .it { width: 100%; text-align: left; text-decoration: none; }
+.ops-side .tb2 { padding: 0; }
+.ops-side-backdrop { display: none; }
+.ops .sec, .ops .kpis { flex-shrink: 0; }
+.ops .recent-table { overflow-x: auto; }
+@media (max-width: 1100px) {
+  .ops-top .account-org, .ops-top .account-lang, .ops-top .grp { display: none; }
+  .ops-side { width: 200px; }
+}
+@media (max-width: 760px) {
+  .ops { height: 100dvh; }
+  .ops-top { z-index: 12; }
+  .ops-top .co, .ops-top .sep { display: none; }
+  .ops-top .brand { gap: 6px; padding-left: 8px; }
+  .ops-top .brand img { height: 22px; }
+  .ops-top .ri { gap: 0; padding-right: 4px; }
+  .ops-top .mi { padding: 0 5px; font-size: 12px; }
+  .ops-body { position: relative; }
+  .ops-side { position: absolute; inset: 0 auto 0 0; z-index: 11; width: 230px; }
+  .ops-side-backdrop { display: block; position: absolute; inset: 0 0 0 230px; background: #14243a35; border: 0; z-index: 10; }
+  .ops-main { padding: 12px 8px; }
+  .ops .kpis, .ops .sop5 { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .ops .flow { overflow-x: auto; padding: 14px; }
+  .ops .flow :is(.stages, .cols) { min-width: 640px; }
+}
+@media (max-width: 540px) {
+  .ops-top .account-user { max-width: 65px; overflow: hidden; }
+  .ops-top .account-user .avatar, .ops-top .ar, .ops-top .ops-tag { display: none; }
+}

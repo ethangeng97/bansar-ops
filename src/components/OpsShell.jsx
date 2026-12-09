@@ -1,12 +1,12 @@
 // BanSar OPS 登录后壳层（视觉草稿 v5c）
 // 50px 白顶栏 + 左侧白底面板（看板 / 模块 / 待办）+ #F5F5F5 工作区。
-// 门户首页和官网询盘共用。不包含草稿说明条。
+// 门户、官网询盘和订单工作区共用。
 
 import { useEffect, useRef, useState } from "react";
 import { supabase } from "../supabase.js";
 import { SOP_NODES } from "../lib/constants.js";
 import { canAccessPage } from "../lib/permissions.js";
-import { MODULES } from "../lib/portal-nav.js";
+import { MODULES, rememberPortalNav } from "../lib/portal-nav.js";
 
 const ICONS = {
   ship: <><path d="M2 20a2.4 2.4 0 0 0 2 1 2.4 2.4 0 0 0 2-1 2.4 2.4 0 0 1 2-1 2.4 2.4 0 0 1 2 1 2.4 2.4 0 0 0 2 1 2.4 2.4 0 0 0 2-1 2.4 2.4 0 0 1 2-1 2.4 2.4 0 0 1 2 1 2.4 2.4 0 0 0 2 1 2.4 2.4 0 0 0 2-1"/><path d="M19.38 20A11.6 11.6 0 0 0 21 14l-9-4-9 4c0 2.9.94 5.34 2.81 7.76"/><path d="M19 13V7a2 2 0 0 0-2-2H7a2 2 0 0 0-2 2v6"/><path d="M12 10v4"/></>,
@@ -131,7 +131,7 @@ function NotifBell() {
 export default function OpsShell({
   user,
   onLogout,
-  tab,
+  tab = "模块",
   activeModule,
   onTab,
   onSelectModule,
@@ -139,9 +139,29 @@ export default function OpsShell({
   sopCollapsed,
   onToggleSop,
   onOpenSop,
+  canLeave = () => true,
   children,
 }) {
-  const [collapsed, setCollapsed] = useState(false);
+  const [collapsed, setCollapsed] = useState(() => {
+    if (window.matchMedia("(max-width: 760px)").matches) return true;
+    try {
+      const saved = sessionStorage.getItem("ops-side-collapsed");
+      if (saved !== null) return saved === "true";
+    } catch { /* Storage is optional. */ }
+    return false;
+  });
+
+  const toggleSide = () => {
+    setCollapsed(!collapsed);
+    if (window.matchMedia("(max-width: 760px)").matches) return;
+    try { sessionStorage.setItem("ops-side-collapsed", String(!collapsed)); } catch { /* optional */ }
+  };
+  const goToPortal = (nextTab, moduleKey) => {
+    if (!canLeave()) return;
+    rememberPortalNav(nextTab, moduleKey);
+    window.location.assign("#/");
+  };
+
   const role = user?.profile?.role || "operator";
   const userName = user?.profile?.name || user?.email?.split("@")[0] || "用户";
 
@@ -154,7 +174,7 @@ export default function OpsShell({
           title="收起 / 展开左侧面板"
           aria-expanded={!collapsed}
           aria-label="收起 / 展开左侧面板"
-          onClick={() => setCollapsed(c => !c)}
+          onClick={toggleSide}
         >
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true">
             <path d="M4 7h16M4 12h16M4 17h16"/>
@@ -168,17 +188,17 @@ export default function OpsShell({
         </div>
         <div className="ri">
           <NotifBell/>
-          <span className="mi"><span className="avatar">{initials(userName)}</span>{userName}<span className="ar"/></span>
-          <span className="mi">BS（NB）GJ<span className="ar"/></span>
+          <span className="mi account-user"><span className="avatar">{initials(userName)}</span>{userName}<span className="ar"/></span>
+          <span className="mi account-org">BS（NB）GJ<span className="ar"/></span>
           {role === "admin"
-            ? <span className="mi" onClick={() => { window.location.hash = "#/user-admin"; }} title="用户角色管理">管理部<span className="ar"/></span>
-            : <span className="mi">操作部<span className="ar"/></span>}
+            ? <a className="mi account-dept" href="#/user-admin" onClick={e => { if (!canLeave()) e.preventDefault(); }} title="用户角色管理">管理部</a>
+            : <span className="mi account-dept">操作部<span className="ar"/></span>}
           {canAccessPage(user, "website_enquiries") && (
-            <a className="mi" href="#/website-enquiries">官网询盘</a>
+            <a className="mi" href="#/website-enquiries" onClick={e => { if (!canLeave()) e.preventDefault(); }}>官网询盘</a>
           )}
           <span className="grp"/>
-          <span className="mi">简体中文<span className="ar"/></span>
-          <span className="mi out" onClick={onLogout}>退出</span>
+          <span className="mi account-lang">简体中文<span className="ar"/></span>
+          <button className="mi out" type="button" onClick={() => { if (canLeave()) onLogout(); }}>退出</button>
         </div>
       </header>
 
@@ -186,23 +206,26 @@ export default function OpsShell({
         <aside className="ops-side">
           <div className="tabs">
             {["看板", "模块", "待办"].map(t => (
-              <div key={t} className={"tb2" + (tab === t ? " act" : "")} onClick={() => onTab?.(t)}>
+              <button type="button" key={t} className={"tb2" + (tab === t ? " act" : "")} onClick={() => onTab ? onTab(t) : goToPortal(t)}>
                 {t}
-              </div>
+              </button>
             ))}
           </div>
           <div className="list">
+            {tab === "看板" && canAccessPage(user, "orders") && (
+              <a className="it" href="#/sea_export"><Icon name="ship"/>作业列表</a>
+            )}
             {tab === "模块" && MODULES.map(m => (
-              <div
+              <button type="button" disabled={!m.active}
                 key={m.key}
                 className={"it" + (activeModule === m.key ? " act" : "") + (!m.active ? " off" : "")}
-                onClick={() => m.active && onSelectModule?.(m)}
+                onClick={() => onSelectModule ? onSelectModule(m) : goToPortal("模块", m.key)}
                 title={!m.active ? "该模块开发中" : ""}
               >
                 <Icon name={m.icon}/>
                 {m.zh}
                 {!m.active && <span className="soon">开发中</span>}
-              </div>
+              </button>
             ))}
 
             {tab === "待办" && (
@@ -233,6 +256,7 @@ export default function OpsShell({
             )}
           </div>
         </aside>
+        {!collapsed && <button type="button" className="ops-side-backdrop" onClick={toggleSide} aria-label="收起导航" />}
         <main className="ops-main">{children}</main>
       </div>
     </div>

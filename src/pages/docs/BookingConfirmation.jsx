@@ -167,7 +167,7 @@ export default function BookingConfirmation({ shipmentId, onBack }) {
           <Grid cols={2}>
             <Cell label="提单类型 B/L Type"     value={s.bl_type || s.ocean_bl_type} />
             <Cell label="HB/L No."              value={s.hbl_no} mono />
-            <Cell label="贸易条款 Incoterms"    value={s.trade_term} />
+            <Cell label="贸易条款 Incoterms"    value={s.incoterms || s.trade_term} />
             <Cell label="运费条款 Freight"      value={s.freight_term} />
           </Grid>
         </Section>

@@ -434,6 +434,7 @@ function Dashboard() {
         {stats.recent.length === 0 ? (
           <div className="ops-loading">暂无</div>
         ) : (
+          <div className="recent-table">
           <table className="tbl">
             <thead>
               <tr>
@@ -447,7 +448,7 @@ function Dashboard() {
             <tbody>
               {stats.recent.map(r => (
                 <tr key={r.id}>
-                  <td className="mono">{r.order_no || "—"}</td>
+                  <td className="mono"><a className="ops-order-link" href={`#/sea_export?id=${encodeURIComponent(r.id)}`}>{r.order_no || "查看作业"}</a></td>
                   <td>{r.customer || "—"}</td>
                   <td className="route">{r.pol || "—"}<span className="a">→</span>{r.pod || "—"}</td>
                   <td className="mono">{r.etd ? String(r.etd).slice(0, 10) : "—"}</td>
@@ -456,6 +457,7 @@ function Dashboard() {
               ))}
             </tbody>
           </table>
+          </div>
         )}
       </section>
     </>

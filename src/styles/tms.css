@@ -425,6 +425,7 @@
   gap: 4px;
   font-size: 12px;
 }
+.tms-page-jump { display: inline-flex; align-items: center; gap: 4px; margin-left: 4px; white-space: nowrap; }
 .tms-pg select, .tms-pg input {
   height: 22px;
   border: 1px solid #ccc;

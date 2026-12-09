@@ -1,9 +1,10 @@
 import { useState, useEffect, useCallback, useMemo, useRef, useImperativeHandle } from "react";
 import { supabase } from "../supabase.js";
 import { Spinner, ComboBox } from "../components/ui.jsx";
-import { TmsTitle, Mi, MiDropdown, Tbl, Fi, TmsTabs, TmsInfoBar, TmsPagination, Df, DfCheckbox, LifecycleStamp, SopProgress, ModalShell } from "../components/tms.jsx";
+import { Mi, MiDropdown, Tbl, Fi, TmsInfoBar, TmsPagination, Df, DfCheckbox, SopProgress, ModalShell } from "../components/tms.jsx";
 import { modalBtnPrimary, modalBtnSecondary } from "../lib/modal-styles.js";
 import { COMMON_CARRIERS } from "../lib/carriers.js";
+import OrderWorkspace from "../components/OrderWorkspace.jsx";
 import PortPicker from "../components/PortPicker.jsx";
 import ContainerEditor from "../components/ContainerEditor.jsx";
 import BLImportModal from "../components/BLImportModal.jsx";
@@ -41,6 +42,7 @@ import {
   SHIPMENT_TYPES,
   SOP_NODES,
   isNodeDone,
+  lifecycleOf,
 } from "../lib/constants.js";
 
 /*
@@ -105,32 +107,39 @@ const TX_COLS_DEF = [
 ];
 const TX_COL_WIDTHS_KEY = "bansar_subtickets_col_widths_v1";
 
-export function OrdersPage({ user, onBack }) {
+function readOrderLocation() {
+  const params = new URLSearchParams(window.location.hash.split("?")[1] || "");
+  const creating = params.get("action") === "new";
+  const type = params.get("type");
+  const createMode = creating && type ? (["FCL", "LCL", "Console"].includes(type) ? type : "FCL") : null;
+  return { id: params.get("id"), sop: params.get("sop"), createMode, pickType: creating && !type };
+}
+
+export function OrdersPage({ user, onLogout }) {
   const role = user.profile?.role || "operator";
   const [shipments, setShipments] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [selectedId, setSelectedId] = useState(() => {
-    const m = window.location.hash.match(/[?&]id=([^&]+)/);
-    return m ? decodeURIComponent(m[1]) : null;
-  });
+  const [selectedId, setSelectedId] = useState(() => readOrderLocation().id);
   // 详情页用的完整订单数据（列表 select 精简了字段，详情页要全字段）
   const [fullOrder, setFullOrder] = useState(null);
-  const [fullOrderLoading, setFullOrderLoading] = useState(false);
+  const [loadedOrderId, setLoadedOrderId] = useState(null);
   useEffect(() => {
-    if (!selectedId) { setFullOrder(null); return; }
-    setFullOrderLoading(true);
+    if (!selectedId) { setFullOrder(null); setLoadedOrderId(null); return; }
+    let active = true;
     supabase.from("shipments").select("*").eq("id", selectedId).single()
       .then(({ data, error }) => {
-        if (!error && data) setFullOrder(data);
-        setFullOrderLoading(false);
+        if (!active) return;
+        setFullOrder(error ? null : data);
+        setLoadedOrderId(selectedId);
       });
+    return () => { active = false; };
   }, [selectedId]);
   const [checkedIds, setCheckedIds] = useState(new Set());
   // 箱号搜索时，明细表(shipment_containers/cargo_items)反查出的 shipment_id 集合。
   // null = 没在按箱号搜；Set = 命中集合（用于放行主表 container_no 为空的自拼柜分票）。
   const [containerMatchIds, setContainerMatchIds] = useState(null);
   const [search, setSearch] = useState("");
-  const [showFilter, setShowFilter] = useState(true);
+  const [showFilter, setShowFilter] = useState(() => !window.matchMedia("(max-width: 760px)").matches);
   const [filters, setFilters] = useState({});
   // 让 load() 内能读到最新的 filters（搜索按钮触发时），但不把它们塞进 useCallback deps，
   // 否则用户每敲一个字符就会触发后端查询。
@@ -139,48 +148,22 @@ export function OrdersPage({ user, onBack }) {
   const [page, setPage] = useState(0);
   const [pageSize, setPageSize] = useState(50);
   const [maxRows, setMaxRows] = useState(500);
-  const [activeTab, setActiveTab] = useState("过滤");
 
-  // 从 URL hash 解析 SOP 过滤参数（如 #/sea_export?sop=qc）
-  const [sopFilter, setSopFilter] = useState(() => {
-    const m = window.location.hash.match(/[?&]sop=([^&]+)/);
-    return m ? decodeURIComponent(m[1]) : null;
-  });
+  const [sopFilter, setSopFilter] = useState(() => readOrderLocation().sop);
+  const [createMode, setCreateMode] = useState(() => readOrderLocation().createMode);
+  const [showTypePicker, setShowTypePicker] = useState(() => readOrderLocation().pickType);
+  const sopNode = SOP_NODES.find(n => n.code === sopFilter);
   useEffect(() => {
     const onHashChange = () => {
-      const sm = window.location.hash.match(/[?&]sop=([^&]+)/);
-      setSopFilter(sm ? decodeURIComponent(sm[1]) : null);
-      // 同步 selectedId：浏览器前进/后退、或 window.location.hash= 跳转时
-      // 也能正确进入/退出详情（行点击走 replaceState 不触发 hashchange，互不冲突）
-      const im = window.location.hash.match(/[?&]id=([^&]+)/);
-      setSelectedId(im ? decodeURIComponent(im[1]) : null);
+      const location = readOrderLocation();
+      setSelectedId(location.id);
+      setSopFilter(location.sop);
+      setCreateMode(location.createMode);
+      setShowTypePicker(location.pickType);
     };
     window.addEventListener("hashchange", onHashChange);
     return () => window.removeEventListener("hashchange", onHashChange);
   }, []);
-  const sopNode = sopFilter ? SOP_NODES.find(n => n.code === sopFilter) : null;
-
-  // 创建模式状态（来自 ?action=new&type=xxx）
-  const [createMode, setCreateMode] = useState(() => {
-    const m = window.location.hash.match(/[?&]action=([^&]+)/);
-    if (m && m[1] === "new") {
-      const tm = window.location.hash.match(/[?&]type=([^&]+)/);
-      if (tm) {
-        const t = decodeURIComponent(tm[1]);
-        return ["FCL", "LCL", "Console"].includes(t) ? t : "FCL";
-      }
-      // 没 type → null，由对话框引导用户选
-    }
-    return null;
-  });
-  // 类型选择对话框（点"新建作业"按钮显示，或 URL 有 action=new 但没 type）
-  const [showTypePicker, setShowTypePicker] = useState(() => {
-    const m = window.location.hash.match(/[?&]action=([^&]+)/);
-    if (m && m[1] === "new") {
-      return !window.location.hash.match(/[?&]type=([^&]+)/);
-    }
-    return false;
-  });
 
   // 列表页 / 详情页 title 由 OrderDetail 内部维护；列表态用通用名
   useEffect(() => {
@@ -234,7 +217,10 @@ export function OrdersPage({ user, onBack }) {
     }
   };
 
+  const [queryVersion, setQueryVersion] = useState(0);
+  const latestQuery = useRef(0);
   const load = useCallback(async () => {
+    const requestId = ++latestQuery.current;
     setLoading(true);
     try {
       // ── 性能优化 ──
@@ -300,6 +286,7 @@ export function OrdersPage({ user, onBack }) {
       }
       const hblQ = String(fNow.hbl_no || "").trim();
       if (hblQ) query = query.ilike("hbl_no", ilikeArg(hblQ));
+      let matchedIds = null;
       const cntQ = String(fNow.container_no || "").trim();
       if (cntQ) {
         const e = escIlike(cntQ);
@@ -312,14 +299,12 @@ export function OrdersPage({ user, onBack }) {
             .select("shipment_id").ilike("container_no", `*${e}*`).limit(1000);
           (rows || []).forEach(r => r.shipment_id && ids.add(r.shipment_id));
         }
-        setContainerMatchIds(ids);
+        matchedIds = ids;
         if (ids.size > 0) {
           query = query.or(`container_no.ilike.*${e}*,id.in.(${[...ids].join(",")})`);
         } else {
           query = query.ilike("container_no", ilikeArg(cntQ));
         }
-      } else {
-        setContainerMatchIds(null);
       }
       const ordQ = String(fNow.order_no || "").trim();
       if (ordQ) query = query.ilike("order_no", ilikeArg(ordQ));
@@ -352,13 +337,15 @@ export function OrdersPage({ user, onBack }) {
         }
       }
 
+      if (requestId !== latestQuery.current) return;
+      setContainerMatchIds(matchedIds);
       setShipments(result);
     } finally {
-      setLoading(false);
+      if (requestId === latestQuery.current) setLoading(false);
     }
   }, [role, user?.id, user?.profile?.full_name, maxRows, search, filters.etd_from, filters.etd_to]);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => { load(); }, [load, queryVersion]);
 
   // 缩写搜索用：拉 customers_full（含 name_short/name_en/code）建反查
   const [customersFull, setCustomersFull] = useState([]);
@@ -565,7 +552,11 @@ export function OrdersPage({ user, onBack }) {
     setShowMergeModal(true);
   };
 
-  const clearF = () => { setFilters({}); setSearch(""); };
+  const clearF = () => {
+    setFilters({});
+    setSearch("");
+    setQueryVersion(v => v + 1);
+  };
 
   // 列表导出 Excel
   const exportOrdersList = async (rows) => {
@@ -613,24 +604,21 @@ export function OrdersPage({ user, onBack }) {
     setShipments(prev => prev.map(s => s.id === row.id ? { ...s, ...row } : s));
   }, []);
 
-  // 详情态优先用完整数据（含所有字段），fallback 到列表精简数据
-  const selOrder = fullOrder && fullOrder.id === selectedId
-    ? fullOrder
-    : shipments.find(o => o.id === selectedId);
-
-  if (loading) return <Spinner />;
+  const selOrder = fullOrder?.id === selectedId ? fullOrder : null;
+  if (selectedId && !selOrder && loadedOrderId !== selectedId) return (
+    <OrderWorkspace user={user} onLogout={onLogout} title="作业详情" section="作业列表">
+      <Spinner />
+    </OrderWorkspace>
+  );
 
   // 从外部 URL ?id=xxx 进来但找不到该订单 → 显示提示
-  // （但 fullOrder 还在拉时，不算"未找到"，先等）
-  if (selectedId && !selOrder && !fullOrderLoading) return (
-    <div style={{ padding: 50, textAlign: "center", color: "#999" }}>
-      <div style={{ fontSize: 16, marginBottom: 12 }}>订单未找到</div>
-      <div style={{ fontSize: 12, marginBottom: 20 }}>该订单可能已被删除，或您没有访问权限</div>
-      <button onClick={() => { setSelectedId(null); window.history.replaceState(null, "", "#/sea_export"); }}
-        style={{ padding: "6px 16px", background: "#1990FF", color: "#fff", border: "none", borderRadius: 3, cursor: "pointer" }}>
-        返回列表
-      </button>
-    </div>
+  if (selectedId && !selOrder) return (
+    <OrderWorkspace user={user} onLogout={onLogout} title="订单未找到" section="作业详情">
+      <div className="order-empty">
+        <p>该订单可能已被删除，或您没有访问权限。</p>
+        <button className="btn btn-tertiary" onClick={() => { window.location.hash = "#/sea_export"; }}>返回列表</button>
+      </div>
+    </OrderWorkspace>
   );
 
   // 创建模式：渲染空白订单详情页（OrderDetail 用 createMode prop）
@@ -651,12 +639,9 @@ export function OrdersPage({ user, onBack }) {
         order={blankOrder}
         role={role}
         user={user}
+        onLogout={onLogout}
         createMode={createMode}
         onBack={() => {
-          // 关闭新建标签，或回列表
-          if (window.history.length <= 1) {
-            window.close();
-          }
           window.history.replaceState(null, "", "#/sea_export");
           setCreateMode(null);
           load();
@@ -687,6 +672,8 @@ export function OrdersPage({ user, onBack }) {
       order={selOrder}
       role={role}
       user={user}
+      onLogout={onLogout}
+      key={selOrder.id}
       prevId={prevId}
       nextId={nextId}
       onNavigate={(id) => {
@@ -694,11 +681,6 @@ export function OrdersPage({ user, onBack }) {
         window.history.replaceState(null, "", `#/sea_export?id=${id}`);
       }}
       onBack={() => {
-        // 如果是新标签打开（URL 有 ?id=），关闭标签；否则回列表
-        const fromUrlId = window.location.hash.match(/[?&]id=/);
-        if (fromUrlId && window.history.length <= 1) {
-          window.close();  // 浏览器不一定允许，失败时回列表
-        }
         setSelectedId(null);
         window.history.replaceState(null, "", "#/sea_export");
         load();
@@ -713,7 +695,9 @@ export function OrdersPage({ user, onBack }) {
   const totalW = cols.reduce((a, c) => a + c.w, 0);
 
   return (
-    <div className="tms">
+    <OrderWorkspace user={user} onLogout={onLogout} title={sopNode ? `${sopNode.zh}待办` : "作业列表"} section={sopNode ? "待处理作业" : "全部作业"}
+      actions={<button type="button" className="btn btn-primary" onClick={() => setShowTypePicker(true)}>新建作业</button>}>
+
 
       {/* 合并订单弹窗 */}
       {showMergeModal && (
@@ -749,157 +733,42 @@ export function OrdersPage({ user, onBack }) {
         />
       )}
 
-      {/* 类型选择对话框（点"新建作业"按钮触发） */}
-      {showTypePicker && (() => {
-        const pickType = (t) => {
-          setShowTypePicker(false);
-          window.open(`#/sea_export?action=new&type=${t}`, "_blank");
-        };
-        const types = [
-          { v: "FCL", label: "整箱", desc: "Full Container Load" },
-          { v: "LCL", label: "拼箱", desc: "Less than Container Load" },
-          { v: "Console", label: "自拼柜", desc: "自营拼箱主单" },
-        ];
-        return (
-          <div style={{
-            position: "fixed", inset: 0, background: "rgba(0,0,0,0.35)",
-            display: "flex", alignItems: "center", justifyContent: "center", zIndex: 1000,
-          }} onClick={() => setShowTypePicker(false)}>
-            <div style={{
-              background: "#fff", border: "1px solid #abadb3", borderRadius: 3,
-              width: 380, boxShadow: "0 4px 16px rgba(0,0,0,0.18)",
-            }} onClick={e => e.stopPropagation()}>
-              {/* 标题栏（同系统对话框风格） */}
-              <div style={{
-                background: "linear-gradient(to bottom, #f4f6f9, #e8ecf2)",
-                borderBottom: "1px solid #abadb3", padding: "8px 14px",
-                fontSize: 13, fontWeight: 600, color: "#222", display: "flex",
-                justifyContent: "space-between", alignItems: "center",
-              }}>
-                <span>新建作业 - 请选择业务类型</span>
-                <span onClick={() => setShowTypePicker(false)} style={{
-                  cursor: "pointer", color: "#888", fontSize: 14, padding: "0 4px",
-                }}>×</span>
-              </div>
-              {/* 内容区 */}
-              <div style={{ padding: 12 }}>
-                {types.map(t => (
-                  <div key={t.v}
-                    onClick={() => pickType(t.v)}
-                    style={{
-                      padding: "8px 12px", border: "1px solid #c1c1c1", borderRadius: 2,
-                      cursor: "pointer", display: "flex", alignItems: "center", gap: 10,
-                      marginBottom: 6, background: "#fff", fontSize: 13,
-                    }}
-                    onMouseEnter={e => {
-                      e.currentTarget.style.borderColor = "#1990FF";
-                      e.currentTarget.style.background = "#e6f4ff";
-                    }}
-                    onMouseLeave={e => {
-                      e.currentTarget.style.borderColor = "#c1c1c1";
-                      e.currentTarget.style.background = "#fff";
-                    }}
-                  >
-                    <div style={{
-                      width: 50, height: 26, border: "1px solid #1990FF", borderRadius: 2,
-                      color: "#1990FF", fontWeight: 700, fontSize: 11, fontFamily: "Consolas,monospace",
-                      display: "flex", alignItems: "center", justifyContent: "center",
-                      background: "#fff",
-                    }}>{t.v}</div>
-                    <div style={{ flex: 1 }}>
-                      <span style={{ color: "#222", fontWeight: 600 }}>{t.label}</span>
-                      <span style={{ color: "#888", fontSize: 11, marginLeft: 8 }}>{t.desc}</span>
-                    </div>
-                  </div>
-                ))}
-              </div>
-              {/* 底部按钮区 */}
-              <div style={{
-                borderTop: "1px solid #e4d3a8", background: "#fff0e3",
-                padding: "6px 12px", display: "flex", justifyContent: "flex-end",
-              }}>
-                <button onClick={() => setShowTypePicker(false)} style={{
-                  padding: "3px 14px", fontSize: 12, background: "#fff",
-                  border: "1px solid #c1c1c1", borderRadius: 2, cursor: "pointer", color: "#333",
-                }}>取消</button>
-              </div>
-            </div>
+      {showTypePicker && (
+        <ModalShell title="新建作业" width={380} onClose={() => setShowTypePicker(false)}>
+          <div className="order-types">
+            {[["FCL", "整箱"], ["LCL", "拼箱"], ["Console", "自拼柜"]].map(([type, label]) => (
+              <a key={type} href={`#/sea_export?action=new&type=${type}`} target="_blank" rel="noopener" onClick={() => setShowTypePicker(false)}>
+                <strong>{label}</strong><span>{type}</span>
+              </a>
+            ))}
           </div>
-        );
-      })()}
+        </ModalShell>
+      )}
 
-      {/* 标题栏 + 顶部菜单（共享组件） */}
-      <TmsTitle title={sopNode ? `海运出口 / ${sopNode.zh} 待办` : "作业 / 海运出口"} user={user} role={role} onClose={onBack} />
-
-      {/* 工具栏 */}
-      <div className="tms-mn">
-        <Mi onClick={clearF}>清除</Mi>
-        <Tbl/>
-        <Mi checked={showFilter} onClick={() => setShowFilter(p => !p)}>显示明细</Mi>
-        <Mi onClick={load} disabled={loading}>{loading ? "搜索中..." : "搜索"}</Mi>
-        <Tbl/>
-        <Mi onClick={() => setShowTypePicker(true)}>新建作业</Mi>
-        <Mi onClick={openMerge} disabled={!canMerge}
-          title={canMerge ? "把已勾选订单合并为自拼柜" : "先勾选 ≥2 个非自拼订单"}>
-          合并订单{checkedOrders.length >= 2 ? ` (${checkedOrders.length})` : ""}
-        </Mi>
-        <Mi onClick={openBatchEdit} disabled={checkedOrders.length < 1}
-          title={checkedOrders.length ? "批量修改已勾选订单的实际开航日等字段" : "先勾选要修改的订单"}>
-          批量修改{checkedOrders.length >= 1 ? ` (${checkedOrders.length})` : ""}
-        </Mi>
-        <Mi onClick={() => setShowBatchDocsExport(true)}
-          disabled={filtered.length < 1 && checkedOrders.length < 1}
-          title="把当前筛选结果或已勾选订单批量导出为 ZIP，每票一个 PDF">
-          批量单证
-        </Mi>
-        <Tbl/>
-        <Mi disabled={page === 0} onClick={() => setPage(p => Math.max(0, p - 1))}>上页</Mi>
-        <Mi disabled={page >= totalPages - 1} onClick={() => setPage(p => Math.min(totalPages - 1, p + 1))}>下页</Mi>
-        <Tbl/>
-        <Mi onClick={() => exportOrdersList(filtered)} title="把当前过滤后的列表导出 Excel">导出</Mi>
-        <Mi disabled arrow title="敬请期待：跟船公司 EDI / 海关 56 平台对接">数据交换</Mi>
-        <Tbl/>
-        <Mi onClick={onBack}>关闭</Mi>
-
-        <div className="tms-mn-r">
-          <label>冻结列</label>
-          <select style={{ width: 50 }}><option>1</option><option>2</option><option>3</option></select>
-          <label>列筛选</label>
-          <input style={{ width: 100 }} value={search} onChange={e => setSearch(e.target.value)} />
-          <label>列布局</label>
-          <select style={{ width: 110 }}><option></option></select>
-          <label>列表表格式模板</label>
-          <select style={{ width: 110 }}><option></option></select>
-          <label>最大行数</label>
-          <select value={maxRows} onChange={e => setMaxRows(+e.target.value)} style={{ width: 60 }}>
-            <option>200</option><option>500</option><option>1000</option><option>2000</option><option>5000</option>
-          </select>
-        </div>
+      <div className="order-search">
+        <label className="order-search-text">关键词
+          <input value={search} placeholder="作业号、主单号、委托单位…" onChange={e => setSearch(e.target.value)} />
+        </label>
+        <button type="button" className="btn btn-primary" onClick={load} disabled={loading}>{loading ? "查询中…" : "查询"}</button>
+        <button type="button" className="btn btn-tertiary" onClick={clearF}>重置</button>
+        <button type="button" className="btn btn-link" aria-expanded={showFilter} onClick={() => setShowFilter(v => !v)}>
+          {showFilter ? "收起筛选" : "展开筛选"}
+        </button>
       </div>
 
       {/* 筛选面板 */}
       {showFilter && (
         <div className="tms-fp">
-          <TmsTabs
-            tabs={["过滤", "动作", "打印", "通知", "查询方案"]}
-            active={activeTab}
-            onChange={setActiveTab}
-          />
           <div className="tms-fg">
-            <Fi label="公司">
-              <input className="readonly" readOnly value="BS（NB）GJ" />
-            </Fi>
             <Fi label="作业号">
               <input value={filters.order_no || ""} onChange={e => sf("order_no", e.target.value)} />
             </Fi>
-            <Fi label="预计开航时间">
+            <Fi label="开航日起">
               <input type="date" value={filters.etd_from || ""} onChange={e => sf("etd_from", e.target.value)} />
             </Fi>
-            <Fi label="至">
+            <Fi label="开航日止">
               <input type="date" value={filters.etd_to || ""} onChange={e => sf("etd_to", e.target.value)} />
             </Fi>
-            <Fi label="实际开航时间"><input disabled /></Fi>
-            <Fi label="至"><input disabled /></Fi>
 
             <Fi label="船东" refLabel>
               <ComboBox value={filters.carrier || ""} onChange={v => sf("carrier", (v || "").toUpperCase())} options={COMMON_CARRIERS} />
@@ -910,27 +779,11 @@ export function OrdersPage({ user, onBack }) {
             <Fi label="航次">
               <ComboBox value={filters.voyage || ""} onChange={v => sf("voyage", v)} options={refs.voyage} />
             </Fi>
-            <Fi label="订舱代理" refLabel><input disabled /></Fi>
-            <Fi label="船东参考编号"><input disabled /></Fi>
             <Fi label="委托单位" refLabel>
               <ComboBox value={filters.customer || ""} onChange={v => sf("customer", v)} options={refs.customer} />
             </Fi>
 
-            <Fi label="委托部门"><input disabled /></Fi>
-            <Fi label="销售员"><input disabled /></Fi>
-            <Fi label="客服"><input disabled /></Fi>
-            <Fi label="操作员"><input disabled /></Fi>
-            <Fi label="单证"><input disabled /></Fi>
-            <Fi label="出运状态">
-              <select disabled><option>出运</option></select>
-            </Fi>
 
-            <Fi label="费用状态"><input disabled /></Fi>
-            <Fi label="费用提交"><input disabled /></Fi>
-            <Fi label="费用审核"><input disabled /></Fi>
-            <Fi label="航线" refLabel><input disabled /></Fi>
-            <Fi label="航线确认"><input disabled /></Fi>
-            <Fi label="舱单确认"><input disabled /></Fi>
 
             <Fi label="客户编号">
               <input value={filters.po || ""} onChange={e => sf("po", e.target.value)} />
@@ -941,7 +794,6 @@ export function OrdersPage({ user, onBack }) {
             <Fi label="HB/L No.">
               <input value={filters.hbl_no || ""} onChange={e => sf("hbl_no", e.target.value)} />
             </Fi>
-            <Fi label="状态"><input disabled /></Fi>
             <Fi label="箱号">
               <input value={filters.container_no || ""} onChange={e => sf("container_no", e.target.value)} />
             </Fi>
@@ -958,16 +810,34 @@ export function OrdersPage({ user, onBack }) {
             <Fi label="箱型" refLabel>
               <ComboBox value={filters.qty_type || ""} onChange={v => sf("qty_type", (v || "").toUpperCase())} options={CONTAINER_TYPES} />
             </Fi>
-            <Fi label="发货人名称"><input disabled /></Fi>
-            <Fi label="收货人名称"><input disabled /></Fi>
-            <Fi label="清关日期"><input disabled type="date" /></Fi>
-            <Fi label="至"><input disabled type="date" /></Fi>
 
-            <Fi label="单证锁定"><input disabled /></Fi>
-            <Fi label="商务"><input disabled /></Fi>
           </div>
         </div>
       )}
+
+      {/* 列表操作 */}
+      <div className="tms-mn order-list-actions">
+        <Mi onClick={openMerge} disabled={loading || !canMerge}
+          title={canMerge ? "把已勾选订单合并为自拼柜" : "先勾选 ≥2 个非自拼订单"}>
+          合并订单{checkedOrders.length >= 2 ? ` (${checkedOrders.length})` : ""}
+        </Mi>
+        <Mi onClick={openBatchEdit} disabled={loading || checkedOrders.length < 1}
+          title={checkedOrders.length ? "批量修改已勾选订单的实际开航日等字段" : "先勾选要修改的订单"}>
+          批量修改{checkedOrders.length >= 1 ? ` (${checkedOrders.length})` : ""}
+        </Mi>
+        <Mi onClick={() => setShowBatchDocsExport(true)}
+          disabled={loading || (filtered.length < 1 && checkedOrders.length < 1)}
+          title="把当前筛选结果或已勾选订单批量导出为 ZIP，每票一个 PDF">
+          批量单证
+        </Mi>
+        <Mi disabled={loading} onClick={() => exportOrdersList(filtered)} title="把当前过滤后的列表导出 Excel">导出</Mi>
+        <div className="tms-mn-r">
+          <label htmlFor="order-max-rows">最大行数</label>
+          <select id="order-max-rows" value={maxRows} onChange={e => setMaxRows(+e.target.value)} style={{ width: 60 }}>
+            <option>200</option><option>500</option><option>1000</option><option>2000</option><option>5000</option>
+          </select>
+        </div>
+      </div>
 
       {/* 信息栏 */}
       <TmsInfoBar scope="分公司">
@@ -1018,7 +888,7 @@ export function OrdersPage({ user, onBack }) {
             </tr>
           </thead>
           <tbody>
-            {paged.map((r, i) => {
+            {!loading && paged.map((r, i) => {
               const o = r.d;
               const child = r.t === "sub";
               const checked = checkedIds.has(o.id);
@@ -1059,11 +929,13 @@ export function OrdersPage({ user, onBack }) {
                 </tr>
               );
             })}
-            {paged.length === 0 && (
-              <tr><td colSpan={cols.length} style={{ textAlign: "center", padding: 30, color: "#999", borderRight: 0 }}>无数据</td></tr>
-            )}
           </tbody>
         </table>
+        {(loading || paged.length === 0) && (
+          <div className="order-list-message" role="status">
+            {loading ? "正在加载作业…" : "没有符合条件的作业"}
+          </div>
+        )}
       </div>
 
       {/* 分页 */}
@@ -1075,7 +947,7 @@ export function OrdersPage({ user, onBack }) {
         onPageChange={setPage}
         onPageSizeChange={setPageSize}
       />
-    </div>
+    </OrderWorkspace>
   );
 }
 
@@ -1500,7 +1372,40 @@ function OrderNoField({ order, editing, onChange }) {
 }
 
 
-function OrderDetail({ order, role, user, onBack, onReload, onUpdated = null, createMode = null, onCreated = null, prevId = null, nextId = null, onNavigate = null }) {
+// These historical keys are outside the shipment write schema.
+const LEGACY_ORDER_FIELDS = [
+  ["booking_agent", "订舱代理"],
+  ["cs", "客服"],
+  ["contact", "联系人"],
+  ["documenter", "单证"],
+  ["commercial", "商务"],
+  ["entrust_dept", "委托部门"],
+  ["phone", "电话"],
+  ["route", "航线"],
+  ["contact_phone", "委托人手机"],
+  ["solicitation_agent", "揽货代理"],
+  ["email", "邮件"],
+  ["customs_clear_date", "清关日期"],
+  ["original_count", "正本份数"],
+  ["copy_count", "副本份数"],
+  ["operator_note", "操作备注"],
+  ["trade_term", "原贸易条款"]
+];
+
+function LegacyOrderFields({ order }) {
+  const populated = LEGACY_ORDER_FIELDS.filter(([key]) => order[key] != null && order[key] !== "");
+  if (!populated.length) return null;
+  return (
+    <details className="order-history-fields">
+      <summary>历史录单字段（只读）</summary>
+      <dl>{populated.map(([key, label]) => (
+        <div key={key}><dt>{label}</dt><dd>{order[key]}</dd></div>
+      ))}</dl>
+    </details>
+  );
+}
+
+function OrderDetail({ order, role, user, onLogout, onBack, onReload, onUpdated = null, createMode = null, onCreated = null, prevId = null, nextId = null, onNavigate = null }) {
   const isCreating = !!createMode;
   // 创建模式：editing 默认 true，初始 ed 已填默认值
   const [editing, setEditing] = useState(isCreating);
@@ -1532,6 +1437,8 @@ function OrderDetail({ order, role, user, onBack, onReload, onUpdated = null, cr
   const [dlSyncing, setDlSyncing] = useState(false);
   // ChargesPanel 操作句柄（用于费用 tab 下工具栏按钮调用）
   const chargesRef = useRef(null);
+  const canLeave = () => (!editing && !chargesRef.current?.hasUnsaved) ||
+    window.confirm("离开作业？当前编辑内容将丢失。");
   // 加入/移除分票 modal 开关（仅主拼场景）
   const [joinSubOpen, setJoinSubOpen] = useState(false);
   const [removeSubOpen, setRemoveSubOpen] = useState(false);
@@ -2824,7 +2731,18 @@ function OrderDetail({ order, role, user, onBack, onReload, onUpdated = null, cr
   const cargoFromContainerItems = cargoItems;
 
   return (
-    <div className="tms">
+    <OrderWorkspace user={user} onLogout={onLogout} canLeave={canLeave}
+      title={isCreating ? `新建${titlePrefix}作业` : order.order_no || "作业详情"}
+      section={`${titlePrefix}作业`} status={isCreating ? null : lifecycleOf(order).v}
+      actions={<>
+        <button type="button" className="btn btn-tertiary" onClick={() => { if (canLeave()) onBack(); }}>返回列表</button>
+        {(isCreating || tab === "作业" || tab === "小票") && (
+          <button type="button" className="btn btn-primary" disabled={isLocked} onClick={editing ? save : startEdit}>
+            {isCreating ? "保存创建" : editing ? "保存修改" : "编辑作业"}
+          </button>
+        )}
+      </>}>
+
       <BLImportModal
         open={blImportOpen}
         onClose={() => setBlImportOpen(false)}
@@ -2927,72 +2845,55 @@ function OrderDetail({ order, role, user, onBack, onReload, onUpdated = null, cr
           onDone={refreshAfterSplit}
         />
       )}
-      <TmsTitle title={`${titlePrefix} / 海运出口`} user={user} role={role} onClose={onBack} />
-
-      {/* 第一行工具栏：主操作（白底） */}
-      <div className="tms-dtb1">
-        <Mi onClick={onBack}>{isCreating ? "取消" : "返回"}</Mi>
-        <Tbl/>
-        {isCreating ? (
-          <>
-            <Mi onClick={save} className="primary">保存创建</Mi>
-            <Tbl/>
-            <Mi onClick={onBack}>关闭</Mi>
-          </>
-        ) : (
-          <>
-            <Mi disabled={isLocked} onClick={() => { window.location.hash = "#/sea_export?action=new"; }}>新建</Mi>
-            <Mi disabled={isLocked} onClick={cloneOrder}>复制</Mi>
-            {isMaster && <Mi disabled={isLocked} onClick={createSubTicket}>+ 分票</Mi>}
-            {isMaster && cargoLines.length > 0 && <Mi disabled={isLocked} onClick={() => setSplitCargoOpen(true)}>拆分货物到小票</Mi>}
-            {isSubTicket && masterExists === false && <Mi disabled={isLocked} onClick={createMaster}>补建母单</Mi>}
-            <Mi disabled={isLocked} onClick={deleteOrder}>删除</Mi>
-            {order.spot_booking_id && <Mi disabled={isLocked} onClick={() => setSpaceModalOpen(true)}>退关/改配</Mi>}
-            <Tbl/>
-            <ConfirmStep field="manifest_confirmed_at" label="舱单" order={order} updateField={updateField} isLocked={isLocked} />
-            <ConfirmStep field="route_confirmed_at"     label="航线" order={order} updateField={updateField} isLocked={isLocked} />
-            <ConfirmStep field="booking_confirmed_at"   label="订舱" order={order} updateField={updateField} isLocked={isLocked} />
-            <ConfirmStep field="space_released_at"      label="放舱" order={order} updateField={updateField} isLocked={isLocked} />
-            <ConfirmStep field="container_released_at"  label="放箱" order={order} updateField={updateField} isLocked={isLocked} />
-            <ConfirmStep field="atd" label="开船" type="date" defaultFrom="etd" order={order} updateField={updateField} isLocked={isLocked} />
-            <Mi disabled={isLocked}>单证锁定</Mi>
-            <Tbl/>
-            <Mi disabled={order.lifecycle === "已关闭"} onClick={() => {
+      {!isCreating && (
+        <div className="tms-dtb1">
+          <Mi disabled={isLocked} onClick={() => window.open("#/sea_export?action=new", "_blank")}>新建</Mi>
+          <Mi disabled={isLocked} onClick={cloneOrder}>复制</Mi>
+          {isMaster && <Mi disabled={isLocked} onClick={createSubTicket}>+ 分票</Mi>}
+          {isMaster && cargoLines.length > 0 && <Mi disabled={isLocked} onClick={() => setSplitCargoOpen(true)}>拆分货物到小票</Mi>}
+          {isSubTicket && masterExists === false && <Mi disabled={isLocked} onClick={createMaster}>补建母单</Mi>}
+          {order.spot_booking_id && <Mi disabled={isLocked} onClick={() => setSpaceModalOpen(true)}>退关/改配</Mi>}
+          <Tbl/>
+          <ConfirmStep field="manifest_confirmed_at" label="舱单" order={order} updateField={updateField} isLocked={isLocked} />
+          <ConfirmStep field="route_confirmed_at"     label="航线" order={order} updateField={updateField} isLocked={isLocked} />
+          <ConfirmStep field="booking_confirmed_at"   label="订舱" order={order} updateField={updateField} isLocked={isLocked} />
+          <ConfirmStep field="space_released_at"      label="放舱" order={order} updateField={updateField} isLocked={isLocked} />
+          <ConfirmStep field="container_released_at"  label="放箱" order={order} updateField={updateField} isLocked={isLocked} />
+          <ConfirmStep field="atd" label="开船" type="date" defaultFrom="etd" order={order} updateField={updateField} isLocked={isLocked} />
+          <Tbl/>
+          <MiDropdown options={[
+            { label: "关闭作业", disabled: order.lifecycle === "已关闭", onClick: () => {
               if (confirm("确定关闭此作业？")) setLifecycle("已关闭");
-            }}>关闭作业</Mi>
-            <Mi disabled={order.lifecycle === "已完结" || order.lifecycle === "已关闭"} onClick={() => {
+            } },
+            { label: "完结作业", disabled: isLocked, onClick: () => {
               if (confirm("确定完结此作业？完结后只能查看，不能编辑。")) setLifecycle("已完结");
-            }}>完结作业</Mi>
-            {(order.lifecycle === "已完结" || order.lifecycle === "已关闭") && (
-              <Mi onClick={() => setLifecycle("处理中")}>恢复处理中</Mi>
-            )}
-            <Tbl/>
-            <Mi disabled={!order.id} onClick={() => setProfitOpen(true)}>内部利润分析</Mi>
-            <MiDropdown disabled={!order.id} options={[
-              { label: "委托书",           onClick: () => window.open(`#/docs/booking/${order.id}`, "_blank") },
-              { header: "分单 House B/L (HBL)" },
-              { label: "提单确认件 (Draft)", onClick: () => window.open(`#/docs/draft_bl/${order.id}?bl=hbl`, "_blank") },
-              { label: "提单副本 (Copy)",    onClick: () => window.open(`#/docs/bl_copy/${order.id}?bl=hbl`, "_blank") },
-              { label: "提单正本 (Original)", onClick: () => window.open(`#/docs/bl_original/${order.id}?bl=hbl`, "_blank") },
-              { label: "电放件 (Telex)",     onClick: () => window.open(`#/docs/telex/${order.id}?bl=hbl`, "_blank") },
-              { header: "主单 Master B/L (MBL)" },
-              { label: "提单确认件 (Draft)", onClick: () => window.open(`#/docs/draft_bl/${order.id}?bl=mbl`, "_blank") },
-              { label: "提单副本 (Copy)",    onClick: () => window.open(`#/docs/bl_copy/${order.id}?bl=mbl`, "_blank") },
-              { label: "提单正本 (Original)", onClick: () => window.open(`#/docs/bl_original/${order.id}?bl=mbl`, "_blank") },
-              { label: "电放件 (Telex)",     onClick: () => window.open(`#/docs/telex/${order.id}?bl=mbl`, "_blank") },
-              { header: "其他" },
-              { label: "📤 提单确认件 (Excel, 一代版)", onClick: () => exportDraftBLToXlsx(order.id) },
-              { label: "放舱信息",           onClick: () => window.open(`#/docs/release/${order.id}`, "_blank") },
-              { label: "单票对账单",         onClick: () => window.open(`#/docs/stmt/${order.id}`, "_blank") },
-              { label: "📤 56 舱单 (.xls)",   onClick: exportSino56Manifest, disabled: isCreating },
-            ]}>打印</MiDropdown>
-            <Mi disabled={!prevId || !onNavigate} onClick={() => prevId && onNavigate?.(prevId)}>上行</Mi>
-            <Mi disabled={!nextId || !onNavigate} onClick={() => nextId && onNavigate?.(nextId)}>下行</Mi>
-            <Tbl/>
-            <Mi onClick={onBack}>关闭</Mi>
-          </>
-        )}
-      </div>
+            } },
+            ...(isLocked ? [{ label: "恢复处理中", onClick: () => setLifecycle("处理中") }] : []),
+            { label: "删除作业", disabled: isLocked, onClick: deleteOrder },
+          ]}>作业管理</MiDropdown>
+          <Mi disabled={!order.id} onClick={() => setProfitOpen(true)}>内部利润分析</Mi>
+          <MiDropdown disabled={!order.id} options={[
+            { label: "委托书",           onClick: () => window.open(`#/docs/booking/${order.id}`, "_blank") },
+            { header: "分单 House B/L (HBL)" },
+            { label: "提单确认件 (Draft)", onClick: () => window.open(`#/docs/draft_bl/${order.id}?bl=hbl`, "_blank") },
+            { label: "提单副本 (Copy)",    onClick: () => window.open(`#/docs/bl_copy/${order.id}?bl=hbl`, "_blank") },
+            { label: "提单正本 (Original)", onClick: () => window.open(`#/docs/bl_original/${order.id}?bl=hbl`, "_blank") },
+            { label: "电放件 (Telex)",     onClick: () => window.open(`#/docs/telex/${order.id}?bl=hbl`, "_blank") },
+            { header: "主单 Master B/L (MBL)" },
+            { label: "提单确认件 (Draft)", onClick: () => window.open(`#/docs/draft_bl/${order.id}?bl=mbl`, "_blank") },
+            { label: "提单副本 (Copy)",    onClick: () => window.open(`#/docs/bl_copy/${order.id}?bl=mbl`, "_blank") },
+            { label: "提单正本 (Original)", onClick: () => window.open(`#/docs/bl_original/${order.id}?bl=mbl`, "_blank") },
+            { label: "电放件 (Telex)",     onClick: () => window.open(`#/docs/telex/${order.id}?bl=mbl`, "_blank") },
+            { header: "其他" },
+            { label: "📤 提单确认件 (Excel, 一代版)", onClick: () => exportDraftBLToXlsx(order.id) },
+            { label: "放舱信息",           onClick: () => window.open(`#/docs/release/${order.id}`, "_blank") },
+            { label: "单票对账单",         onClick: () => window.open(`#/docs/stmt/${order.id}`, "_blank") },
+            { label: "📤 56 舱单 (.xls)",   onClick: exportSino56Manifest, disabled: isCreating },
+          ]}>打印</MiDropdown>
+          <Mi disabled={!prevId || !onNavigate} onClick={() => prevId && canLeave() && onNavigate?.(prevId)}>上行</Mi>
+          <Mi disabled={!nextId || !onNavigate} onClick={() => nextId && canLeave() && onNavigate?.(nextId)}>下行</Mi>
+        </div>
+      )}
 
       {/* 来自现舱 banner */}
       {!isCreating && spotBooking && (
@@ -3055,34 +2956,25 @@ function OrderDetail({ order, role, user, onBack, onReload, onUpdated = null, cr
       {/* 第二行工具栏：按 tab 切换 ─ 作业/小票 → 作业操作；费用 → 费用操作；其他 tab 隐藏 */}
       {(tab === "作业" || tab === "小票") && (
         <div className="tms-dtb2">
-          {!editing ? (
-            <Mi disabled={isLocked} onClick={startEdit}>编辑</Mi>
-          ) : (
-            <>
-              <Mi onClick={save}>保存</Mi>
-              <Mi onClick={cancel}>取消</Mi>
-            </>
-          )}
-          <Mi disabled={isLocked} onClick={() => setBlImportOpen(true)}>📋 导入提单</Mi>
-          <Mi disabled={isLocked} onClick={() => setSino56ImportOpen(true)}>📋 导入舱单 (56/兴港)</Mi>
-          <Mi disabled={isLocked} onClick={() => setSiDocImportOpen(true)}>📄 导入 SI (Word/Excel)</Mi>
-          <Mi disabled={isLocked} onClick={() => setPackingListImportOpen(true)}>📦 导入装箱单</Mi>
-          <Mi disabled={isLocked || isCreating} onClick={exportSino56Manifest}>📤 导出56舱单</Mi>
+          {editing && !isCreating && <Mi onClick={cancel}>取消编辑</Mi>}
+          <Mi disabled={isLocked} onClick={() => setBlImportOpen(true)}>导入提单</Mi>
+          <Mi disabled={isLocked} onClick={() => setSino56ImportOpen(true)}>导入舱单 (56/兴港)</Mi>
+          <Mi disabled={isLocked} onClick={() => setSiDocImportOpen(true)}>导入 SI (Word/Excel)</Mi>
+          <Mi disabled={isLocked} onClick={() => setPackingListImportOpen(true)}>导入装箱单</Mi>
+          <Mi disabled={isLocked || isCreating} onClick={exportSino56Manifest}>导出56舱单</Mi>
           <Mi arrow onClick={() => setTemplateOpen(true)} title="从模板创建 / 把当前作业存为模板">订舱模板</Mi>
           <Mi onClick={onReload}>刷新</Mi>
-          <Mi disabled arrow title="敬请期待：跟船公司 EDI / 海关 56 平台对接入口">数据交换</Mi>
-          <Mi disabled arrow title="敬请期待：自动发邮件/短信给客户（开船/到港/提单可取）">通知</Mi>
           <Mi disabled={!order.id} onClick={() => setHistoryOpen(true)} title="本票修改历史 audit log">历史</Mi>
         </div>
       )}
       {tab === "费用" && (
         <div className="tms-dtb2">
-          <Mi disabled={isLocked || !order.id} onClick={() => chargesRef.current?.openImport()} title="从 Excel 导入费用行">📥 导入费用</Mi>
-          <Mi disabled={!order.id} onClick={() => chargesRef.current?.exportExcel()} title="把当前 AR/AP 导成 Excel">📤 导出费用</Mi>
-          <Mi disabled={isLocked || !order.id} onClick={() => chargesRef.current?.openCopyFromShipment()} title="从历史作业整批拷贝费用过来">📋 复制其他作业的费用</Mi>
+          <Mi disabled={isLocked || !order.id} onClick={() => chargesRef.current?.openImport()} title="从 Excel 导入费用行">导入费用</Mi>
+          <Mi disabled={!order.id} onClick={() => chargesRef.current?.exportExcel()} title="把当前 AR/AP 导成 Excel">导出费用</Mi>
+          <Mi disabled={isLocked || !order.id} onClick={() => chargesRef.current?.openCopyFromShipment()} title="从历史作业整批拷贝费用过来">复制其他作业的费用</Mi>
           <Mi disabled={isLocked || !order.id} onClick={() => chargesRef.current?.openApplyTemplate()} arrow title="按客户挑模板一键套用">应用费用模板</Mi>
-          <Mi disabled={isLocked || !order.id} onClick={() => chargesRef.current?.openSaveAsTemplate()} title="把当前 AR 或 AP 存为该客户的费用模板">💾 存为模板</Mi>
-          <Mi disabled={!order.id} onClick={() => chargesRef.current?.print()} title="新标签页打开可打印的费用清单">🖨️ 打印费用清单</Mi>
+          <Mi disabled={isLocked || !order.id} onClick={() => chargesRef.current?.openSaveAsTemplate()} title="把当前 AR 或 AP 存为该客户的费用模板">存为模板</Mi>
+          <Mi disabled={!order.id} onClick={() => chargesRef.current?.print()} title="新标签页打开可打印的费用清单">打印费用清单</Mi>
           <Mi onClick={onReload}>刷新</Mi>
           <Mi disabled={!order.id} onClick={() => setHistoryOpen(true)} title="本票修改历史 audit log">历史</Mi>
         </div>
@@ -3090,7 +2982,6 @@ function OrderDetail({ order, role, user, onBack, onReload, onUpdated = null, cr
 
       {/* 主体 */}
       <div className="tms-detail-body">
-        <LifecycleStamp shipment={order} />
 
         {tab === "作业" && (
           <>
@@ -3118,7 +3009,6 @@ function OrderDetail({ order, role, user, onBack, onReload, onUpdated = null, cr
                       ? <input value={order.customer || "（多客户拼柜，详见小票）"} disabled className="placeholder-italic" />
                       : <input value={v("customer")} disabled className="notnull" />}
                 </Df>
-                <Df label="订舱代理"><input value={v("booking_agent")} onChange={e => ch("booking_agent", e.target.value)} disabled={!editing} /></Df>
                 <Df label="操作员">
                   {editing ? (
                     <select value={v("operator_id") || ""} onChange={e => ch("operator_id", e.target.value || null)}>
@@ -3149,7 +3039,6 @@ function OrderDetail({ order, role, user, onBack, onReload, onUpdated = null, cr
                     })()} disabled />
                   )}
                 </Df>
-                <Df label="客服"><input value={v("cs")} onChange={e => ch("cs", e.target.value)} disabled={!editing} /></Df>
 
                 <Df label="出运类型">
                   <select value={v("shipment_type")} onChange={e => ch("shipment_type", e.target.value)} disabled={!editing}>
@@ -3158,35 +3047,28 @@ function OrderDetail({ order, role, user, onBack, onReload, onUpdated = null, cr
                     <option value="Console">自拼</option>
                   </select>
                 </Df>
-                <Df label="联系人"><input value={v("contact")} onChange={e => ch("contact", e.target.value)} disabled={!editing} /></Df>
                 <Df label="船东">
                   {editing
                     ? <ComboBox value={v("carrier")} onChange={val => ch("carrier", (val || "").toUpperCase())} options={COMMON_CARRIERS} />
                     : <input value={v("carrier")} disabled />}
                 </Df>
-                <Df label="单证"><input value={v("documenter")} onChange={e => ch("documenter", e.target.value)} disabled={!editing} /></Df>
-                <Df label="商务"><input value={v("commercial")} onChange={e => ch("commercial", e.target.value)} disabled={!editing} /></Df>
-                <Df label="委托部门"><input value={v("entrust_dept")} onChange={e => ch("entrust_dept", e.target.value)} disabled={!editing} /></Df>
 
                 <Df label="出运状态">
                   <select value={v("space_status") || "未订舱"} onChange={e => ch("space_status", e.target.value)} disabled={!editing}>
                     <option>未订舱</option><option>已订舱</option>
                   </select>
                 </Df>
-                <Df label="电话"><input value={v("phone")} onChange={e => ch("phone", e.target.value)} disabled={!editing} /></Df>
                 <Df label="船名" refLabel>
                   {editing && !isInheritedFromMaster("vessel")
                     ? <ComboBox value={v("vessel")} onChange={val => ch("vessel", val ? liveUpper(val) : val)} options={[]} />
                     : <input value={v("vessel")} disabled className="notnull" title={isInheritedFromMaster("vessel") ? inheritTitle : undefined} />}
                 </Df>
-                <Df label="状态"><input value={v("status") || "处理中"} disabled className="readonly" /></Df>
                 <Df label="贸易条款">
-                  <select value={v("trade_term") || ""} onChange={e => ch("trade_term", e.target.value)} disabled={!editing}>
+                  <select value={v("incoterms") ?? ""} onChange={e => ch("incoterms", e.target.value)} disabled={!editing}>
                     <option value=""></option>
                     {TRADE_TERMS.map(t => <option key={t}>{t}</option>)}
                   </select>
                 </Df>
-                <Df label="航线"><input value={v("route")} onChange={e => ch("route", e.target.value)} disabled={!editing} /></Df>
 
                 <Df label="MB/L No." required>
                   <input value={v("booking_no")}
@@ -3209,7 +3091,6 @@ function OrderDetail({ order, role, user, onBack, onReload, onUpdated = null, cr
                          }}
                          disabled={!editing} className="notnull" />
                 </Df>
-                <Df label="委托人手机"><input value={v("contact_phone")} onChange={e => ch("contact_phone", e.target.value)} disabled={!editing} /></Df>
                 <Df label="航次" refLabel><input value={v("voyage")} onChange={e => ch("voyage", liveUpper(e.target.value))} disabled={!editing || isInheritedFromMaster("voyage")} className="notnull" title={isInheritedFromMaster("voyage") ? inheritTitle : undefined} /></Df>
                 <Df label="揽货类型">
                   <select value={v("solicit_type") || "代理货"} onChange={e => ch("solicit_type", e.target.value)} disabled={!editing}>
@@ -3218,7 +3099,6 @@ function OrderDetail({ order, role, user, onBack, onReload, onUpdated = null, cr
                     <option>待订舱</option>
                   </select>
                 </Df>
-                <Df label="揽货代理"><input value={v("solicitation_agent")} onChange={e => ch("solicitation_agent", e.target.value)} disabled={!editing} /></Df>
                 <Df label="海外代理">
                   {editing
                     ? <ComboBox value={v("overseas_agent")} onChange={val => ch("overseas_agent", val)} options={refData.customers} />
@@ -3228,7 +3108,6 @@ function OrderDetail({ order, role, user, onBack, onReload, onUpdated = null, cr
                 <Df label="HB/L No." optional>
                   <input value={v("hbl_no")} onChange={e => ch("hbl_no", e.target.value)} disabled={!editing} placeholder={!order.has_hbl ? "未签 HBL" : ""} />
                 </Df>
-                <Df label="邮件"><input value={v("email")} onChange={e => ch("email", e.target.value)} disabled={!editing} /></Df>
                 <Df label="预计开航时间">
                   <div style={{ display: "flex", alignItems: "center", gap: 6, flexWrap: "wrap" }}>
                     <input type="date" value={v("etd")} onChange={e => ch("etd", e.target.value)} disabled={!editing} />
@@ -3302,7 +3181,6 @@ function OrderDetail({ order, role, user, onBack, onReload, onUpdated = null, cr
                     )}
                   </div>
                 </Df>
-                <Df label="清关日期"><input type="date" value={v("customs_clear_date")} onChange={e => ch("customs_clear_date", e.target.value)} disabled={!editing} /></Df>
 
                 <Df label="客户编号"><input value={v("po")} onChange={e => ch("po", e.target.value)} disabled={!editing} /></Df>
                 <Df label="付款方式">
@@ -3317,8 +3195,6 @@ function OrderDetail({ order, role, user, onBack, onReload, onUpdated = null, cr
                     {BL_TYPES.map(t => <option key={t}>{t}</option>)}
                   </select>
                 </Df>
-                <Df label="正本份数"><input type="number" value={v("original_count")} onChange={e => ch("original_count", e.target.value)} disabled={!editing} /></Df>
-                <Df label="副本份数"><input type="number" value={v("copy_count")} onChange={e => ch("copy_count", e.target.value)} disabled={!editing} /></Df>
                 <Df label="服务类型">
                   <select value={v("service_type") || ""} onChange={e => ch("service_type", e.target.value)} disabled={!editing}>
                     <option value=""></option>
@@ -3326,8 +3202,7 @@ function OrderDetail({ order, role, user, onBack, onReload, onUpdated = null, cr
                   </select>
                 </Df>
 
-                <Df label="操作备注" span={3}><textarea value={v("operator_note")} onChange={e => ch("operator_note", e.target.value)} disabled={!editing} /></Df>
-                <Df label="内部备注" span={3}><textarea value={v("internal_note")} onChange={e => ch("internal_note", e.target.value)} disabled={!editing} /></Df>
+                <Df label="内部备注" span={6}><textarea value={v("internal_note")} onChange={e => ch("internal_note", e.target.value)} disabled={!editing} /></Df>
 
                 {isMaster && masterSummary && (
                   <>
@@ -3349,6 +3224,7 @@ function OrderDetail({ order, role, user, onBack, onReload, onUpdated = null, cr
             </div>
 
             {/* ─── 业务勾选 ─── */}
+            <LegacyOrderFields order={order} />
             <div className="tms-detail-cbgroup">
               <DfCheckbox label="拖车" checked={v("has_trucking")} onChange={val => editing ? ch("has_trucking", val) : updateField("has_trucking", val)} />
               <DfCheckbox label="报关" checked={v("has_customs")} onChange={val => editing ? ch("has_customs", val) : updateField("has_customs", val)} />
@@ -4035,7 +3911,7 @@ function OrderDetail({ order, role, user, onBack, onReload, onUpdated = null, cr
           <SopProgress shipment={order} onUpdate={updateField} disabled={isLocked} />
         )}
       </div>
-    </div>
+    </OrderWorkspace>
   );
 }
 
@@ -5213,15 +5089,20 @@ function ChargesPanel({ ref, order, role, user, isLocked }) {
     if (ap.length) setApRows(p => [...p, ...ap]);
   };
 
+  const hasUnsaved = useMemo(() => {
+    return arRows.some(r => r._draft || r._dirty) || apRows.some(r => r._draft || r._dirty);
+  }, [arRows, apRows]);
+
   // 暴露给父组件工具栏调用
   useImperativeHandle(ref, () => ({
+    hasUnsaved,
     exportExcel,
     print: printCharges,
     openImport: () => setImportOpen(true),
     openCopyFromShipment: () => setCopyOpen(true),
     openApplyTemplate: () => setApplyTplOpen(true),
     openSaveAsTemplate: () => setSaveTplOpen(true),
-  }), [arRows, apRows, chargeItems, partners, billMap, order?.id, order?.order_no]);
+  }), [hasUnsaved, arRows, apRows, chargeItems, partners, billMap, order?.id, order?.order_no]);
 
   // 利润分析
   const profit = useMemo(() => {
@@ -5247,10 +5128,6 @@ function ChargesPanel({ ref, order, role, user, isLocked }) {
     });
     total.gross = total.ar - total.ap;
     return { byCurrency, total };
-  }, [arRows, apRows]);
-
-  const hasUnsaved = useMemo(() => {
-    return arRows.some(r => r._draft || r._dirty) || apRows.some(r => r._draft || r._dirty);
   }, [arRows, apRows]);
 
   if (!order?.id) {

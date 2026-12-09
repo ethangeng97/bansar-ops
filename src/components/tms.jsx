@@ -240,16 +240,17 @@ export function TmsPagination({ total, page, pageSize, totalPages, onPageChange,
       )}
       <button disabled={page >= totalPages - 1} onClick={() => onPageChange?.(Math.min(totalPages - 1, page + 1))}>›</button>
       <button disabled={page >= totalPages - 1} onClick={() => onPageChange?.(totalPages - 1)}>››</button>
-      <span style={{ marginLeft: 4 }}>前往</span>
-      <input
-        style={{ width: 36, textAlign: "center" }}
-        value={page + 1}
-        onChange={e => {
-          const v = parseInt(e.target.value, 10);
-          if (!isNaN(v)) onPageChange?.(Math.max(0, Math.min(totalPages - 1, v - 1)));
-        }}
-      />
-      <span>页</span>
+      <label className="tms-page-jump">前往
+        <input
+          style={{ width: 36, textAlign: "center" }}
+          value={page + 1}
+          onChange={e => {
+            const v = parseInt(e.target.value, 10);
+            if (!isNaN(v)) onPageChange?.(Math.max(0, Math.min(totalPages - 1, v - 1)));
+          }}
+        />
+        页
+      </label>
     </div>
   );
 }

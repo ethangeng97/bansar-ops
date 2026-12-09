@@ -17,7 +17,7 @@ const HREF_PAGE = {
   "#/charges": "charges", "#/bills": "billing", "#/statements": "billing",
   "#/import-statement": "billing", "#/settlements": "billing",
   "#/invoices": "invoices", "#/invoice-requests": "invoice_requests", "#/payments": "payments",
-  "#/website-enquiries": "website_enquiries",
+  "#/website-enquiries": "website_enquiries", "#/partners": "partners",
 };
 
 // ── 流程图（"模块" tab 用） ──
@@ -210,6 +210,7 @@ export default function Portal({ user, onLogout }) {
       onLogout={onLogout}
       tab={tab}
       activeModule={tab === "模块" ? activeModule : null}
+      onDashboard={() => { setSubmenuFor(null); setTab("看板"); }}
       onTab={(t) => { setSubmenuFor(null); setTab(t); }}
       onSelectModule={(m) => { setSubmenuFor(null); setActiveModule(m.key); }}
       todoCounts={todoCounts}

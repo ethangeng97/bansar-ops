@@ -3,7 +3,7 @@
 // 门户、官网询盘和订单工作区共用。
 
 import { useEffect, useRef, useState } from "react";
-import { supabase } from "../supabase.js";
+import AccountBar from "./AccountBar.jsx";
 import { SOP_NODES } from "../lib/constants.js";
 import { canAccessPage } from "../lib/permissions.js";
 import { MODULES, rememberPortalNav } from "../lib/portal-nav.js";
@@ -26,108 +26,6 @@ function Icon({ name }) {
   );
 }
 
-function initials(name) {
-  const text = String(name || "").trim();
-  if (!text) return "";
-  const parts = text.split(/\s+/).filter(Boolean);
-  if (parts.length >= 2 && /^[A-Za-z]/.test(parts[0]) && /^[A-Za-z]/.test(parts[1])) {
-    return (parts[0][0] + parts[1][0]).toUpperCase();
-  }
-  return text.slice(0, 1).toUpperCase();
-}
-
-function NotifBell() {
-  const [list, setList] = useState([]);
-  const [open, setOpen] = useState(false);
-  const ref = useRef(null);
-
-  const load = async () => {
-    const { data } = await supabase
-      .from("shipment_notifications")
-      .select("id, shipment_id, kind, summary, created_at")
-      .eq("is_resolved", false)
-      .order("created_at", { ascending: false })
-      .limit(50);
-    const rows = data || [];
-    const ids = [...new Set(rows.map(r => r.shipment_id).filter(Boolean))];
-    let shpById = {};
-    if (ids.length) {
-      const { data: shp } = await supabase
-        .from("shipments")
-        .select("id, order_no, mbl_no")
-        .in("id", ids);
-      shpById = Object.fromEntries((shp || []).map(s => [s.id, s]));
-    }
-    setList(rows.map(r => ({ ...r, _shp: shpById[r.shipment_id] })));
-  };
-  useEffect(() => {
-    let cancelled = false;
-    const run = () => { if (!cancelled) load(); };
-    const kick = setTimeout(run, 0);
-    const t = setInterval(run, 60000);
-    return () => { cancelled = true; clearTimeout(kick); clearInterval(t); };
-  }, []);
-  useEffect(() => {
-    const onDoc = (e) => { if (ref.current && !ref.current.contains(e.target)) setOpen(false); };
-    document.addEventListener("mousedown", onDoc);
-    return () => document.removeEventListener("mousedown", onDoc);
-  }, []);
-
-  const resolve = async (id, e) => {
-    e.stopPropagation();
-    await supabase.from("shipment_notifications")
-      .update({ is_resolved: true, resolved_at: new Date().toISOString() }).eq("id", id);
-    setList(l => l.filter(n => n.id !== id));
-  };
-  const resolveAll = async () => {
-    const ids = list.map(n => n.id);
-    if (!ids.length) return;
-    await supabase.from("shipment_notifications")
-      .update({ is_resolved: true, resolved_at: new Date().toISOString() }).in("id", ids);
-    setList([]);
-  };
-
-  const n = list.length;
-  return (
-    <span className="icon-btn" ref={ref} onClick={() => setOpen(o => !o)} title="船司 ETA/开船 异动通知">
-      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-        <path d="M6 16V11a6 6 0 1 1 12 0v5l1.5 2h-15z"/>
-        <path d="M10 20a2 2 0 0 0 4 0"/>
-      </svg>
-      {n > 0 && <span className="dot"/>}
-      {open && (
-        <div onClick={e => e.stopPropagation()} style={{
-          position: "absolute", top: "100%", right: 0, marginTop: 6, width: 340, maxHeight: 420,
-          overflowY: "auto", background: "#fff", color: "#333", border: "1px solid #e5e5e5",
-          borderRadius: 8, boxShadow: "0 4px 16px rgba(20,36,58,.12)", zIndex: 1000, textAlign: "left",
-          cursor: "default",
-        }}>
-          <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center",
-                        padding: "8px 12px", borderBottom: "1px solid #eee", fontSize: 13, fontWeight: 600 }}>
-            <span>船司轨迹异动（{n}）</span>
-            {n > 0 && <span style={{ fontSize: 12, color: "#173284", cursor: "pointer", fontWeight: 400 }}
-                            onClick={resolveAll}>全部已处理</span>}
-          </div>
-          {n === 0 && <div style={{ padding: "18px 12px", fontSize: 12, color: "#999", textAlign: "center" }}>暂无未处理异动</div>}
-          {list.map(item => (
-            <div key={item.id} onClick={() => { setOpen(false); window.location.assign(`#/sea_export?id=${encodeURIComponent(item.shipment_id)}`); }} style={{
-              padding: "8px 12px", borderBottom: "1px solid #f5f5f5", fontSize: 12, cursor: "pointer" }}>
-              <div style={{ color: "#333" }}>{item.summary}</div>
-              {item._shp?.mbl_no && (
-                <div style={{ color: "#888", fontSize: 11, marginTop: 2 }}>主单号 {item._shp.mbl_no}</div>
-              )}
-              <div style={{ display: "flex", justifyContent: "space-between", marginTop: 4 }}>
-                <span style={{ color: "#999", fontSize: 11 }}>{new Date(item.created_at).toLocaleString()}</span>
-                <span style={{ color: "#173284", fontSize: 11 }} onClick={(e) => resolve(item.id, e)}>已处理</span>
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
-    </span>
-  );
-}
-
 export default function OpsShell({
   user,
   onLogout,
@@ -135,6 +33,7 @@ export default function OpsShell({
   activeModule,
   onTab,
   onSelectModule,
+  onDashboard,
   todoCounts,
   sopCollapsed,
   onToggleSop,
@@ -160,9 +59,6 @@ export default function OpsShell({
     window.location.assign("#/");
   };
 
-  const role = user?.profile?.role || "operator";
-  const userName = user?.profile?.name || user?.email?.split("@")[0] || "用户";
-
   return (
     <div className={"ops" + (collapsed ? " is-collapsed" : "")}>
       <header className="ops-top">
@@ -186,20 +82,7 @@ export default function OpsShell({
           <span className="co">班萨（宁波）国际货运代理有限公司</span>
           <span className="ops-tag">OPS</span>
         </div>
-        <div className="ri">
-          <NotifBell/>
-          <span className="mi account-user"><span className="avatar">{initials(userName)}</span>{userName}<span className="ar"/></span>
-          <span className="mi account-org">BS（NB）GJ<span className="ar"/></span>
-          {role === "admin"
-            ? <a className="mi account-dept" href="#/user-admin" onClick={e => { if (!canLeave()) e.preventDefault(); }} title="用户角色管理">管理部</a>
-            : <span className="mi account-dept">操作部<span className="ar"/></span>}
-          {canAccessPage(user, "website_enquiries") && (
-            <a className="mi" href="#/website-enquiries" onClick={e => { if (!canLeave()) e.preventDefault(); }}>官网询盘</a>
-          )}
-          <span className="grp"/>
-          <span className="mi account-lang">简体中文<span className="ar"/></span>
-          <button className="mi out" type="button" onClick={() => { if (canLeave()) onLogout(); }}>退出</button>
-        </div>
+        <AccountBar user={user} onLogout={onLogout} canLeave={canLeave} onDashboard={onDashboard} />
       </header>
 
       <div className="ops-body">
@@ -215,7 +98,7 @@ export default function OpsShell({
             {tab === "看板" && canAccessPage(user, "orders") && (
               <a className="it" href="#/sea_export"><Icon name="ship"/>作业列表</a>
             )}
-            {tab === "模块" && MODULES.map(m => (
+            {tab === "模块" && MODULES.filter(m => m.key !== "partners" || canAccessPage(user, "partners")).map(m => (
               <button type="button" disabled={!m.active}
                 key={m.key}
                 className={"it" + (activeModule === m.key ? " act" : "") + (!m.active ? " off" : "")}

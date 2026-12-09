@@ -45,10 +45,17 @@ export function dataScopeOf(userOrRole) {
   return "all";
 }
 
+export function isInternalUser(user) {
+  const role = roleOf(user);
+  if (!role || ["customer", "supplier", "overseas_agent"].includes(role)) return false;
+  return user?.profile?.roleDef?.is_internal ?? ["admin", "operator", "sales", "finance", "finance_ar", "finance_ap"].includes(role);
+}
+
 // 接受 role 字符串(旧调用)或 user 对象(新调用)
 export function canAccessPage(userOrRole, page) {
   const role = roleOf(userOrRole);
   if (role === "admin") return true;
+  if (page === "partners") return isInternalUser(userOrRole);
   // 官网询盘只面向内部员工；外部角色即使误配了页面 key，也不显示入口。
   if (page === "website_enquiries" && (
     ["customer", "supplier", "overseas_agent"].includes(role)

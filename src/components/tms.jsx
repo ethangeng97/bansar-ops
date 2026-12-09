@@ -4,7 +4,8 @@
 // ═══════════════════════════════════════════════════════════════
 
 import { useState, useEffect } from "react";
-import { LIFECYCLE, lifecycleOf, SOP_NODES, nodeStatusOf, applicableNodesFor } from "../lib/constants.js";
+import AccountBar from "./AccountBar.jsx";
+import { lifecycleOf, nodeStatusOf, applicableNodesFor } from "../lib/constants.js";
 
 /* ── 通用弹窗外壳（单一事实源）─────────────────────────────────────
    所有弹窗共用同一套 overlay/box/header/footer，避免各页各搓一套不协调。
@@ -40,7 +41,7 @@ export function ModalShell({ title, children, actions = null, onClose, width = 9
 // 配套按钮样式见 src/lib/modal-styles.js（modalBtnPrimary / modalBtnSecondary）
 
 /* ── 标题栏 ─────────────────────────────────────────────────── */
-export function TmsTitle({ title, user, role, onClose }) {
+export function TmsTitle({ title, user, onClose }) {
   const goHome = () => {
     if (window.confirm("确认返回主页？\n\n当前页面未保存的内容将丢失。")) {
       window.location.hash = "#/";
@@ -64,13 +65,7 @@ export function TmsTitle({ title, user, role, onClose }) {
         ⌂
       </span>
       <span className="tt">{title}</span>
-      <div className="ri">
-        <span className="mi">{user?.profile?.name || user?.email?.split("@")[0] || "用户"}<span className="ar"></span></span>
-        <span className="mi">BS（NB）GJ<span className="ar"></span></span>
-        <span className="mi">{role === "admin" ? "管理部" : "操作部"}<span className="ar"></span></span>
-        <span className="mi">简体中文<span className="ar"></span></span>
-        <span className="mi" onClick={onClose}>关闭<span className="ar"></span></span>
-      </div>
+      <AccountBar user={user} onClose={onClose} legacy />
     </div>
   );
 }

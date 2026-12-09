@@ -16,7 +16,7 @@ import "./styles/order-workspace.css";
 
 const OrdersPage = lazy(() => import("./pages/Orders.jsx").then(m => ({ default: m.OrdersPage })));
 const SpotBookingsPage = lazy(() => import("./pages/SpotBookings.jsx").then(m => ({ default: m.SpotBookingsPage })));
-const PartnersPage = lazy(() => import("./pages/Partners.jsx"));
+const PartnersPage = lazy(() => import("./pages/Partners.jsx").then(m => ({ default: m.PartnersPage })));
 const Portal = lazy(() => import("./pages/Portal.jsx"));
 const BillDetail = lazy(() => import("./pages/BillDetail.jsx"));
 const BillsList = lazy(() => import("./pages/BillsList.jsx"));
@@ -414,6 +414,7 @@ export default function App() {
   // 有 hash 路由 → 加载对应页面
   const matched = ROUTES[route];
   if (matched) {
+    if (route === "partners" && !canAccessPage(user, "partners")) return <NoAccess onBack={() => { window.location.hash = ""; }} />;
     const PageComponent = matched.component;
     return (
       <PageComponent

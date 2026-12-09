@@ -173,11 +173,15 @@ body:has(.ops) {
 .ops-top .grp { width: 1px; height: 16px; background: var(--edge); margin: 0 8px; }
 .ops-top .mi.out { color: var(--slate); }
 
-.ops-body { display: flex; flex: 1; min-height: 0; }
+.ops-body { position: relative; display: flex; flex: 1; min-height: 0; }
 .ops.is-collapsed .ops-side { display: none; }
 
 .ops-side {
-  width: 240px;
+  position: absolute;
+  inset: 0 auto 0 0;
+  z-index: 11;
+  width: 230px;
+  box-shadow: 4px 0 12px rgba(20, 36, 58, .08);
   flex-shrink: 0;
   background: var(--paper);
   border-right: 1px solid var(--edge);
@@ -766,12 +770,11 @@ body:has(.ops) {
 .ops-top button.mi { font-size: inherit; }
 .ops-side .it { width: 100%; text-align: left; text-decoration: none; }
 .ops-side .tb2 { padding: 0; }
-.ops-side-backdrop { display: none; }
+.ops-side-backdrop { position: absolute; inset: 0 0 0 230px; background: #14243a1a; border: 0; z-index: 10; }
 .ops .sec, .ops .kpis { flex-shrink: 0; }
 .ops .recent-table { overflow-x: auto; }
 @media (max-width: 1100px) {
   .ops-top .account-org, .ops-top .account-lang, .ops-top .grp { display: none; }
-  .ops-side { width: 200px; }
 }
 @media (max-width: 760px) {
   .ops { height: 100dvh; }
@@ -781,9 +784,7 @@ body:has(.ops) {
   .ops-top .brand img { height: 22px; }
   .ops-top .ri { gap: 0; padding-right: 4px; }
   .ops-top .mi { padding: 0 5px; font-size: 12px; }
-  .ops-body { position: relative; }
-  .ops-side { position: absolute; inset: 0 auto 0 0; z-index: 11; width: 230px; }
-  .ops-side-backdrop { display: block; position: absolute; inset: 0 0 0 230px; background: #14243a35; border: 0; z-index: 10; }
+  .ops-side-backdrop { background: #14243a35; }
   .ops-main { padding: 12px 8px; }
   .ops .kpis, .ops .sop5 { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
   .ops .flow { overflow-x: auto; padding: 14px; }

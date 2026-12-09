@@ -150,3 +150,45 @@
 .order-history-fields summary { cursor: pointer; }
 .order-history-fields dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 8px 16px; }
 .order-history-fields dd { margin: 2px 0 0; color: var(--ink); white-space: pre-wrap; overflow-wrap: anywhere; }
+
+.order-pane { display: flex; flex: 1; flex-direction: column; min-height: 0; min-width: 0; overflow: auto; }
+.order-pane[hidden] { display: none; }
+.order-tab-bar {
+  display: flex;
+  align-items: stretch;
+  gap: 3px;
+  flex: none;
+  overflow-x: auto;
+  margin-bottom: 12px;
+  border-bottom: 1px solid var(--edge);
+  scrollbar-width: thin;
+}
+.order-tab-bar > a, .order-tab-item {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  border-bottom: 2px solid transparent;
+}
+.order-tab-bar a { color: var(--slate); text-decoration: none; padding: 6px 10px; white-space: nowrap; }
+.order-tab-item a { padding-right: 4px; font-variant-numeric: tabular-nums; }
+.order-tab-bar > a[aria-current], .order-tab-item[data-selected="true"] {
+  background: var(--paper);
+  border-bottom-color: var(--blue);
+  color: var(--blue);
+}
+.order-tab-item a[aria-current] { color: var(--blue); font-weight: 600; }
+.order-tab-item button {
+  border: 0;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--slate);
+  padding: 0;
+  margin: 0 4px;
+  width: 24px;
+  height: 26px;
+  font: inherit;
+  font-size: 16px;
+  cursor: pointer;
+}
+.order-tab-item button:hover, .order-tab-bar a:hover { background: var(--wash); color: var(--blue); }
+.order-tab-bar :focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }

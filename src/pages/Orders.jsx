@@ -1,9 +1,12 @@
-import { useState, useEffect, useCallback, useMemo, useRef, useImperativeHandle } from "react";
+import { useId, useState, useEffect, useCallback, useMemo, useRef, useImperativeHandle } from "react";
 import { supabase } from "../supabase.js";
 import { Spinner, ComboBox } from "../components/ui.jsx";
 import { Mi, MiDropdown, Tbl, Fi, TmsInfoBar, TmsPagination, Df, DfCheckbox, SopProgress, ModalShell } from "../components/tms.jsx";
 import { modalBtnPrimary, modalBtnSecondary } from "../lib/modal-styles.js";
 import { COMMON_CARRIERS } from "../lib/carriers.js";
+import OpsShell from "../components/OpsShell.jsx";
+import { OrderTabBar } from "../components/OrderTabBar.jsx";
+import { useOrderTabs, orderHref } from "../lib/use-order-tabs.js";
 import OrderWorkspace from "../components/OrderWorkspace.jsx";
 import PortPicker from "../components/PortPicker.jsx";
 import ContainerEditor from "../components/ContainerEditor.jsx";
@@ -107,33 +110,13 @@ const TX_COLS_DEF = [
 ];
 const TX_COL_WIDTHS_KEY = "bansar_subtickets_col_widths_v1";
 
-function readOrderLocation() {
-  const params = new URLSearchParams(window.location.hash.split("?")[1] || "");
-  const creating = params.get("action") === "new";
-  const type = params.get("type");
-  const createMode = creating && type ? (["FCL", "LCL", "Console"].includes(type) ? type : "FCL") : null;
-  return { id: params.get("id"), sop: params.get("sop"), createMode, pickType: creating && !type };
-}
-
 export function OrdersPage({ user, onLogout }) {
   const role = user.profile?.role || "operator";
   const [shipments, setShipments] = useState([]);
   const [loading, setLoading] = useState(true);
-  const [selectedId, setSelectedId] = useState(() => readOrderLocation().id);
-  // 详情页用的完整订单数据（列表 select 精简了字段，详情页要全字段）
-  const [fullOrder, setFullOrder] = useState(null);
-  const [loadedOrderId, setLoadedOrderId] = useState(null);
-  useEffect(() => {
-    if (!selectedId) { setFullOrder(null); setLoadedOrderId(null); return; }
-    let active = true;
-    supabase.from("shipments").select("*").eq("id", selectedId).single()
-      .then(({ data, error }) => {
-        if (!active) return;
-        setFullOrder(error ? null : data);
-        setLoadedOrderId(selectedId);
-      });
-    return () => { active = false; };
-  }, [selectedId]);
+  const desk = useOrderTabs();
+  const { updateOrder } = desk;
+  const editors = useRef(new Map());
   const [checkedIds, setCheckedIds] = useState(new Set());
   // 箱号搜索时，明细表(shipment_containers/cargo_items)反查出的 shipment_id 集合。
   // null = 没在按箱号搜；Set = 命中集合（用于放行主表 container_no 为空的自拼柜分票）。
@@ -149,26 +132,23 @@ export function OrdersPage({ user, onLogout }) {
   const [pageSize, setPageSize] = useState(50);
   const [maxRows, setMaxRows] = useState(500);
 
-  const [sopFilter, setSopFilter] = useState(() => readOrderLocation().sop);
-  const [createMode, setCreateMode] = useState(() => readOrderLocation().createMode);
-  const [showTypePicker, setShowTypePicker] = useState(() => readOrderLocation().pickType);
-  const sopNode = SOP_NODES.find(n => n.code === sopFilter);
-  useEffect(() => {
-    const onHashChange = () => {
-      const location = readOrderLocation();
-      setSelectedId(location.id);
-      setSopFilter(location.sop);
-      setCreateMode(location.createMode);
-      setShowTypePicker(location.pickType);
-    };
-    window.addEventListener("hashchange", onHashChange);
-    return () => window.removeEventListener("hashchange", onHashChange);
-  }, []);
+  const sopNode = SOP_NODES.find(n => n.code === desk.sop);
+  const [showTypePicker, setShowTypePicker] = useState(false);
+  const hasUnsaved = useCallback(() => [...editors.current.values()].some(editor => editor.hasUnsaved()), []);
+  const confirmLeave = useCallback(() => !hasUnsaved() || window.confirm("离开作业区将丢失未保存的编辑。确定离开？"), [hasUnsaved]);
 
-  // 列表页 / 详情页 title 由 OrderDetail 内部维护；列表态用通用名
   useEffect(() => {
-    if (!selectedId) document.title = "海运出口 - Bansar OPS";
-  }, [selectedId]);
+    const leaveWorkspace = e => { if (!confirmLeave()) e.preventDefault(); };
+    const beforeUnload = e => {
+      if (hasUnsaved()) { e.preventDefault(); e.returnValue = ""; }
+    };
+    window.addEventListener("bansar:orders-leave", leaveWorkspace);
+    window.addEventListener("beforeunload", beforeUnload);
+    return () => {
+      window.removeEventListener("bansar:orders-leave", leaveWorkspace);
+      window.removeEventListener("beforeunload", beforeUnload);
+    };
+  }, [confirmLeave, hasUnsaved]);
 
   // 列宽 state（从 localStorage 读，没有就用默认）
   const [colWidths, setColWidths] = useState(() => {
@@ -600,104 +580,41 @@ export function OrdersPage({ user, onLogout }) {
   // （supabase wrapper 默认带 Prefer: return=representation）
   const applyUpdated = useCallback((row) => {
     if (!row || !row.id) return;
-    setFullOrder(prev => prev && prev.id === row.id ? { ...prev, ...row } : prev);
+    updateOrder(row);
     setShipments(prev => prev.map(s => s.id === row.id ? { ...s, ...row } : s));
-  }, []);
+  }, [updateOrder]);
 
-  const selOrder = fullOrder?.id === selectedId ? fullOrder : null;
-  if (selectedId && !selOrder && loadedOrderId !== selectedId) return (
-    <OrderWorkspace user={user} onLogout={onLogout} title="作业详情" section="作业列表">
-      <Spinner />
-    </OrderWorkspace>
-  );
+  const tabs = desk.tabs.map(tab => {
+    const listRow = tab.id && shipments.find(row => row.id === tab.id);
+    const label = tab.createMode
+      ? ({ FCL: "新建整箱", LCL: "新建拼箱", Console: "新建自拼" })[tab.createMode]
+      : tab.order?.order_no || listRow?.order_no || tab.order?.booking_no || "作业详情";
+    return { ...tab, label: tab.sequence > 1 ? `${label} ${tab.sequence}` : label };
+  });
+  const activeLabel = tabs.find(tab => tab.key === desk.active)?.label;
+  useEffect(() => {
+    document.title = (activeLabel || "作业列表") + " - BanSar OPS";
+    return () => { document.title = "BanSar OPS"; };
+  }, [activeLabel]);
 
-  // 从外部 URL ?id=xxx 进来但找不到该订单 → 显示提示
-  if (selectedId && !selOrder) return (
-    <OrderWorkspace user={user} onLogout={onLogout} title="订单未找到" section="作业详情">
-      <div className="order-empty">
-        <p>该订单可能已被删除，或您没有访问权限。</p>
-        <button className="btn btn-tertiary" onClick={() => { window.location.hash = "#/sea_export"; }}>返回列表</button>
-      </div>
-    </OrderWorkspace>
-  );
-
-  // 创建模式：渲染空白订单详情页（OrderDetail 用 createMode prop）
-  if (createMode) {
-    const blankOrder = {
-      id: null,
-      shipment_type: createMode,
-      lifecycle: "处理中",
-      finance_status: "未创建",
-      // qc_status / space_status / mbl_status / hbl_status 不在此设默认值
-      // 让 DB 用各自的 DEFAULT 填（避免和 CHECK 约束的允许值冲突）
-      has_hbl: false,
-      overseas_agent: "Keplin",
-      solicit_type: "代理货",
-    };
-    return (
-      <OrderDetail
-        order={blankOrder}
-        role={role}
-        user={user}
-        onLogout={onLogout}
-        createMode={createMode}
-        onBack={() => {
-          window.history.replaceState(null, "", "#/sea_export");
-          setCreateMode(null);
-          load();
-        }}
-        onUpdated={applyUpdated}
-        onCreated={(newId, newData) => {
-          // 保存成功后跳转到该订单详情态（同标签内切换 mode）
-          // INSERT returning 已带完整数据，直接放入 fullOrder 省一次 fetch
-          if (newData) setFullOrder(newData);
-          setCreateMode(null);
-          setSelectedId(newId);
-          window.history.replaceState(null, "", `#/sea_export?id=${newId}`);
-          load();
-        }}
-        onReload={load}
-      />
-    );
+  function closeTab(tab) {
+    const editor = editors.current.get(tab.key);
+    if (editor?.isSaving()) { window.alert("作业正在保存，请稍后关闭。"); return; }
+    if (editor?.hasUnsaved() && !window.confirm(`关闭“${tab.label}”将丢失未保存的编辑。确定关闭？`)) return;
+    desk.close(tab);
   }
 
-  if (selOrder) {
-    // 上行/下行导航：基于当前过滤后的列表
-    const navIds = filtered.map(o => o.id);
-    const curIdx = navIds.indexOf(selOrder.id);
-    const prevId = curIdx > 0 ? navIds[curIdx - 1] : null;
-    const nextId = curIdx >= 0 && curIdx < navIds.length - 1 ? navIds[curIdx + 1] : null;
-    return (
-    <OrderDetail
-      order={selOrder}
-      role={role}
-      user={user}
-      onLogout={onLogout}
-      key={selOrder.id}
-      prevId={prevId}
-      nextId={nextId}
-      onNavigate={(id) => {
-        setSelectedId(id);
-        window.history.replaceState(null, "", `#/sea_export?id=${id}`);
-      }}
-      onBack={() => {
-        setSelectedId(null);
-        window.history.replaceState(null, "", "#/sea_export");
-        load();
-      }}
-      onReload={load}
-      onUpdated={applyUpdated}
-    />
-    );
+  function dismissTypePicker() {
+    setShowTypePicker(false);
+    if (desk.pickType) window.location.replace(desk.listHref);
   }
 
   const cols = COLS_DEF.map(c => ({ ...c, w: colWidths[c.k] }));
   const totalW = cols.reduce((a, c) => a + c.w, 0);
 
-  return (
-    <OrderWorkspace user={user} onLogout={onLogout} title={sopNode ? `${sopNode.zh}待办` : "作业列表"} section={sopNode ? "待处理作业" : "全部作业"}
-      actions={<button type="button" className="btn btn-primary" onClick={() => setShowTypePicker(true)}>新建作业</button>}>
-
+  const list = (
+    <OrderWorkspace title={sopNode ? `${sopNode.zh}待办` : "作业列表"} section={sopNode ? "待处理作业" : "全部作业"}
+        actions={<button type="button" className="btn btn-primary" onClick={() => setShowTypePicker(true)}>新建作业</button>}>
 
       {/* 合并订单弹窗 */}
       {showMergeModal && (
@@ -707,7 +624,7 @@ export function OrdersPage({ user, onLogout }) {
           onMerged={(master) => {
             setCheckedIds(new Set());
             load();
-            if (master?.id) window.open(`#/sea_export?id=${master.id}`, "_blank");
+            if (master?.id) window.location.assign(orderHref(master.id));
           }}
         />
       )}
@@ -731,18 +648,6 @@ export function OrdersPage({ user, onLogout }) {
           checkedRows={checkedOrders}
           onClose={() => setShowBatchDocsExport(false)}
         />
-      )}
-
-      {showTypePicker && (
-        <ModalShell title="新建作业" width={380} onClose={() => setShowTypePicker(false)}>
-          <div className="order-types">
-            {[["FCL", "整箱"], ["LCL", "拼箱"], ["Console", "自拼柜"]].map(([type, label]) => (
-              <a key={type} href={`#/sea_export?action=new&type=${type}`} target="_blank" rel="noopener" onClick={() => setShowTypePicker(false)}>
-                <strong>{label}</strong><span>{type}</span>
-              </a>
-            ))}
-          </div>
-        </ModalShell>
       )}
 
       <div className="order-search">
@@ -906,11 +811,11 @@ export function OrdersPage({ user, onLogout }) {
                   }</td>
                   <td>
                     {child && <span className="ind">└</span>}
-                    <a href={`#/sea_export?id=${o.id}`} target="_blank" rel="noopener" className="lk">{o.order_no || ""}</a>
+                    <a href={orderHref(o.id)} className="lk">{o.order_no || ""}</a>
                   </td>
                   <td>{o.po || o.customer_po || ""}</td>
-                  <td><a href={`#/sea_export?id=${o.id}`} target="_blank" rel="noopener" className="lk">{o.mbl_no || o.booking_no || ""}</a></td>
-                  <td><a href={`#/sea_export?id=${o.id}`} target="_blank" rel="noopener" className="lk">{o.vessel || ""}</a></td>
+                  <td><a href={orderHref(o.id)} className="lk">{o.mbl_no || o.booking_no || ""}</a></td>
+                  <td><a href={orderHref(o.id)} className="lk">{o.vessel || ""}</a></td>
                   <td>{o.voyage || ""}</td>
                   <td>{o.etd || ""}</td>
                   <td>
@@ -925,7 +830,7 @@ export function OrdersPage({ user, onLogout }) {
                   <td>{cleanPort(o.pod)}</td>
                   <td>{o.destination || cleanPort(o.pod)}</td>
                   <td>{o.qty_container || ""}</td>
-                  <td><a href={`#/sea_export?id=${o.id}`} target="_blank" rel="noopener" className="lk">{o.hbl_no || ""}</a></td>
+                  <td><a href={orderHref(o.id)} className="lk">{o.hbl_no || ""}</a></td>
                 </tr>
               );
             })}
@@ -949,6 +854,82 @@ export function OrdersPage({ user, onLogout }) {
       />
     </OrderWorkspace>
   );
+
+  return (
+    <OpsShell user={user} activeModule="sea_export" onLogout={() => {
+      if (confirmLeave()) { editors.current.clear(); onLogout(); }
+    }}>
+      {tabs.length > 0 && <OrderTabBar tabs={tabs} active={desk.active} listHref={desk.listHref} onClose={closeTab} />}
+      <div className="order-pane" hidden={!!desk.active}>{list}</div>
+      {tabs.map(tab => {
+        const index = tab.id ? filtered.findIndex(row => row.id === tab.id) : -1;
+        return (
+          <div className="order-pane" hidden={tab.key !== desk.active} key={tab.key}>
+            <OpenOrderPanel tab={tab} user={user} onLoaded={updateOrder} onUpdated={applyUpdated}
+              editorRef={editor => { if (editor) editors.current.set(tab.key, editor); else editors.current.delete(tab.key); }}
+              onBack={() => window.location.assign(desk.listHref)}
+              onDeleted={() => { desk.close(tab); load(); }}
+              onCreated={(id, row) => { desk.created(tab.key, id, row); load(); }}
+              onReloadList={load} onNew={() => setShowTypePicker(true)}
+              prevId={index > 0 ? filtered[index - 1].id : null}
+              nextId={index >= 0 ? filtered[index + 1]?.id : null} />
+          </div>
+        );
+      })}
+      {(showTypePicker || desk.pickType) && (
+        <ModalShell title="新建作业" width={380} onClose={dismissTypePicker}>
+          <div className="order-types">
+            {[["FCL", "整箱"], ["LCL", "拼箱"], ["Console", "自拼柜"]].map(([type, label]) => (
+              <a key={type} href={`#/sea_export?action=new&type=${type}`} onClick={e => {
+                if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+                e.preventDefault();
+                setShowTypePicker(false);
+                window.location.assign(e.currentTarget.hash + "&draft=" + crypto.randomUUID());
+              }}>
+                <strong>{label}</strong><span>{type}</span>
+              </a>
+            ))}
+          </div>
+        </ModalShell>
+      )}
+
+    </OpsShell>
+  );
+}
+
+function OpenOrderPanel({ tab, user, onLoaded, onReloadList, ...detailProps }) {
+  const { id, createMode } = tab;
+  const [issue, setIssue] = useState("");
+  const [revision, setRevision] = useState(0);
+  useEffect(() => {
+    if (!id) return;
+    let current = true;
+    supabase.from("shipments").select("*").eq("id", id).single().then(({ data, error }) => {
+      if (!current) return;
+      if (data) { setIssue(""); onLoaded(data, true); }
+      else setIssue(error ? "作业加载失败" : "订单未找到");
+    });
+    return () => { current = false; };
+  }, [id, revision, onLoaded]);
+
+  if (issue || (id && !tab.order)) return (
+    <OrderWorkspace title={issue || "作业详情"} section="作业列表">
+      {issue ? <div className="order-empty">
+        <p>{issue === "订单未找到" ? "该订单可能已被删除，或您没有访问权限。" : "请重试或返回作业列表。"}</p>
+        <button className="btn btn-tertiary" onClick={detailProps.onBack}>返回列表</button>
+        <button className="btn btn-tertiary" onClick={() => { setIssue(""); setRevision(n => n + 1); }}>重新加载</button>
+      </div> : <Spinner />}
+    </OrderWorkspace>
+  );
+
+  const order = tab.order || {
+    id: null, shipment_type: createMode, lifecycle: "处理中", finance_status: "未创建",
+    has_hbl: false, overseas_agent: "Keplin", solicit_type: "代理货",
+  };
+  return <OrderDetail {...detailProps} user={user} role={user.profile?.role || "operator"}
+    order={order} createMode={createMode}
+    onReload={() => { setRevision(n => n + 1); onReloadList(); }}
+    onNavigate={id => window.location.assign(orderHref(id))} />;
 }
 
 // ═══════════════════════════════════════════════════════════════
@@ -1405,11 +1386,14 @@ function LegacyOrderFields({ order }) {
   );
 }
 
-function OrderDetail({ order, role, user, onLogout, onBack, onReload, onUpdated = null, createMode = null, onCreated = null, prevId = null, nextId = null, onNavigate = null }) {
+function OrderDetail({ order, role, user, editorRef, onBack, onDeleted, onNew, onReload, onUpdated = null, createMode = null, onCreated = null, prevId = null, nextId = null, onNavigate = null }) {
   const isCreating = !!createMode;
   // 创建模式：editing 默认 true，初始 ed 已填默认值
   const [editing, setEditing] = useState(isCreating);
   const [ed, setEd] = useState(isCreating ? { ...order } : {});
+  const editBase = useRef(order);
+  const [savingOrder, setSavingOrder] = useState(false);
+  const savePending = useRef(false);
   const [tab, setTab] = useState("作业");
   const [subtab, setSubtab] = useState("托单信息");
   const [refData, setRefData] = useState({ suppliers: [], customers: [], ports: [], staff: [] });
@@ -1437,8 +1421,10 @@ function OrderDetail({ order, role, user, onLogout, onBack, onReload, onUpdated 
   const [dlSyncing, setDlSyncing] = useState(false);
   // ChargesPanel 操作句柄（用于费用 tab 下工具栏按钮调用）
   const chargesRef = useRef(null);
-  const canLeave = () => (!editing && !chargesRef.current?.hasUnsaved) ||
-    window.confirm("离开作业？当前编辑内容将丢失。");
+  useImperativeHandle(editorRef, () => ({
+    hasUnsaved: () => editing || savePending.current || !!chargesRef.current?.hasUnsaved,
+    isSaving: () => savePending.current,
+  }), [editing]);
   // 加入/移除分票 modal 开关（仅主拼场景）
   const [joinSubOpen, setJoinSubOpen] = useState(false);
   const [removeSubOpen, setRemoveSubOpen] = useState(false);
@@ -1502,18 +1488,6 @@ function OrderDetail({ order, role, user, onLogout, onBack, onReload, onUpdated 
     getCachedRef("pkg_units").then(d => setPkgUnits(d || [])).catch(()=>{});
     getCachedRef("cargo_types").then(d => setCargoTypes(d || [])).catch(()=>{});
   }, []);
-
-  // 设置浏览器标签页标题（方便多标签场景识别）
-  useEffect(() => {
-    if (isCreating) {
-      const t = createMode === "Console" ? "新建自拼" : createMode === "LCL" ? "新建拼箱" : "新建整柜";
-      document.title = `${t} - 海运出口`;
-    } else {
-      const t = order?.order_no || order?.booking_no || "订单";
-      document.title = `${t} - 海运出口`;
-    }
-    return () => { document.title = "Bansar OPS"; };
-  }, [order?.order_no, order?.booking_no, isCreating, createMode]);
 
   // 小票表格列宽 state（独立于订单列表）
   const [txColWidths, setTxColWidths] = useState(() => {
@@ -1638,7 +1612,12 @@ function OrderDetail({ order, role, user, onLogout, onBack, onReload, onUpdated 
     }
   }, [order.id]);
 
-  const startEdit = () => { setEd({ ...order }); setCargoLinesDraft(cargoLines); setEditing(true); };
+  const startEdit = (fields = {}) => {
+    editBase.current = order;
+    setEd({ ...order, ...fields });
+    setCargoLinesDraft(cargoLines);
+    setEditing(true);
+  };
   const cancel = () => { setCargoLinesDraft(cargoLines); setEditing(false); };
 
   // 从解析提单 modal 应用字段：合并到 ed（主字段）+ cargoLinesDraft（货物明细）
@@ -1646,8 +1625,7 @@ function OrderDetail({ order, role, user, onLogout, onBack, onReload, onUpdated 
   const applyBLImport = async (fields, extras) => {
     if (!editing) {
       // 自动进编辑态再合并
-      setEd(prev => ({ ...order, ...prev, ...fields }));
-      setEditing(true);
+      startEdit(fields);
     } else {
       setEd(prev => ({ ...prev, ...fields }));
     }
@@ -1685,8 +1663,7 @@ function OrderDetail({ order, role, user, onLogout, onBack, onReload, onUpdated 
       }
     }
     if (!editing) {
-      setEd(prev => ({ ...order, ...prev, ...normalizedFields }));
-      setEditing(true);
+      startEdit(normalizedFields);
     } else {
       setEd(prev => ({ ...prev, ...normalizedFields }));
     }
@@ -2162,7 +2139,7 @@ function OrderDetail({ order, role, user, onLogout, onBack, onReload, onUpdated 
     // ── 编辑现有订单：UPDATE ──
     const changes = {};
     for (const k of Object.keys(ed)) {
-      if (ed[k] !== order[k] && !["id", "created_at", "updated_at"].includes(k)) {
+      if (ed[k] !== editBase.current[k] && !["id", "created_at", "updated_at"].includes(k)) {
         changes[k] = ed[k] === "" ? null : ed[k];
       }
     }
@@ -2270,6 +2247,14 @@ function OrderDetail({ order, role, user, onLogout, onBack, onReload, onUpdated 
 
     setEditing(false);
   };
+
+  async function submitOrder() {
+    if (savePending.current) return;
+    savePending.current = true;
+    setSavingOrder(true);
+    try { await save(); }
+    finally { savePending.current = false; setSavingOrder(false); }
+  }
 
   // 单字段直接保存（SOP 节点状态变更、has_hbl 切换、生命周期变更等）
   const updateField = async (field, value) => {
@@ -2453,7 +2438,7 @@ function OrderDetail({ order, role, user, onLogout, onBack, onReload, onUpdated 
     }
 
     // 新标签页打开新订单
-    window.open(`#/sea_export?id=${created.id}`, "_blank");
+    window.location.assign(orderHref(created.id));
   };
 
   // 补建母单：当前分票发现没有母单时调用，从分票数据复制 booking 级字段建一条 Console 壳行
@@ -2492,7 +2477,7 @@ function OrderDetail({ order, role, user, onLogout, onBack, onReload, onUpdated 
     }
     if (data?.id) {
       // 新标签打开补建好的母单详情
-      window.open(`#/sea_export?id=${data.id}`, "_blank");
+      window.location.assign(orderHref(data.id));
     }
     onReload();
   };
@@ -2622,7 +2607,7 @@ function OrderDetail({ order, role, user, onLogout, onBack, onReload, onUpdated 
       if (linkedSpotId) {
         recalcSpotStatus(linkedSpotId).catch(e => console.error("recalc spot status error:", e));
       }
-      onBack();
+      onDeleted();
     } catch (e) {
       alert("删除失败：" + (e?.message || e));
     }
@@ -2731,14 +2716,14 @@ function OrderDetail({ order, role, user, onLogout, onBack, onReload, onUpdated 
   const cargoFromContainerItems = cargoItems;
 
   return (
-    <OrderWorkspace user={user} onLogout={onLogout} canLeave={canLeave}
+    <OrderWorkspace
       title={isCreating ? `新建${titlePrefix}作业` : order.order_no || "作业详情"}
       section={`${titlePrefix}作业`} status={isCreating ? null : lifecycleOf(order).v}
       actions={<>
-        <button type="button" className="btn btn-tertiary" onClick={() => { if (canLeave()) onBack(); }}>返回列表</button>
+        <button type="button" className="btn btn-tertiary" onClick={onBack}>返回列表</button>
         {(isCreating || tab === "作业" || tab === "小票") && (
-          <button type="button" className="btn btn-primary" disabled={isLocked} onClick={editing ? save : startEdit}>
-            {isCreating ? "保存创建" : editing ? "保存修改" : "编辑作业"}
+          <button type="button" className="btn btn-primary" disabled={isLocked || savingOrder} onClick={editing ? submitOrder : () => startEdit()}>
+            {savingOrder ? "保存中…" : isCreating ? "保存创建" : editing ? "保存修改" : "编辑作业"}
           </button>
         )}
       </>}>
@@ -2805,8 +2790,7 @@ function OrderDetail({ order, role, user, onLogout, onBack, onReload, onUpdated 
         onApply={(snap) => {
           // 模板字段合并到当前 ed；自动进 editing 态
           if (!editing) {
-            setEd(prev => ({ ...order, ...prev, ...snap }));
-            setEditing(true);
+            startEdit(snap);
           } else {
             setEd(prev => ({ ...prev, ...snap }));
           }
@@ -2847,7 +2831,7 @@ function OrderDetail({ order, role, user, onLogout, onBack, onReload, onUpdated 
       )}
       {!isCreating && (
         <div className="tms-dtb1">
-          <Mi disabled={isLocked} onClick={() => window.open("#/sea_export?action=new", "_blank")}>新建</Mi>
+          <Mi disabled={isLocked} onClick={onNew}>新建</Mi>
           <Mi disabled={isLocked} onClick={cloneOrder}>复制</Mi>
           {isMaster && <Mi disabled={isLocked} onClick={createSubTicket}>+ 分票</Mi>}
           {isMaster && cargoLines.length > 0 && <Mi disabled={isLocked} onClick={() => setSplitCargoOpen(true)}>拆分货物到小票</Mi>}
@@ -2890,8 +2874,8 @@ function OrderDetail({ order, role, user, onLogout, onBack, onReload, onUpdated 
             { label: "单票对账单",         onClick: () => window.open(`#/docs/stmt/${order.id}`, "_blank") },
             { label: "📤 56 舱单 (.xls)",   onClick: exportSino56Manifest, disabled: isCreating },
           ]}>打印</MiDropdown>
-          <Mi disabled={!prevId || !onNavigate} onClick={() => prevId && canLeave() && onNavigate?.(prevId)}>上行</Mi>
-          <Mi disabled={!nextId || !onNavigate} onClick={() => nextId && canLeave() && onNavigate?.(nextId)}>下行</Mi>
+          <Mi disabled={!prevId || !onNavigate} onClick={() => prevId && onNavigate?.(prevId)}>上行</Mi>
+          <Mi disabled={!nextId || !onNavigate} onClick={() => nextId && onNavigate?.(nextId)}>下行</Mi>
         </div>
       )}
 
@@ -3855,7 +3839,7 @@ function OrderDetail({ order, role, user, onLogout, onBack, onReload, onUpdated 
                   <>
                     {subTickets.map(s => (
                       <tr key={s.id}>
-                        <td><a href={`#/sea_export?id=${s.id}`} target="_blank" rel="noopener" className="lk">{s.order_no}</a></td>
+                        <td><a href={orderHref(s.id)} className="lk">{s.order_no}</a></td>
                         <td>{s.hbl_no || "—"}</td>
                         <td>{s.customer || "—"}</td>
                         <td style={{ whiteSpace: "pre-wrap" }}>{s.description || "—"}</td>
@@ -3978,6 +3962,7 @@ const CARGO_BYBOX_DEFAULTS = { cont_no: 130, seal: 110, type: 80, names: 320, qt
 const CARGO_BYHBL_DEFAULTS = { hbl: 160, names: 360, qty: 100, pkg: 90, wt: 120, vol: 110 };
 
 function CargoLinesEditor({ shipmentId, defaultHbl, blLabel = "HBL", editing, lines, onChange, customerByShipmentId = {} }) {
+  const containerTypesId = useId();
   const cellInput = { width: "100%", padding: "2px 4px", fontSize: 12, border: "1px solid #ccc", boxSizing: "border-box", background: editing ? "#fff" : "#f5f5f5" };
   const cellInputNum = { ...cellInput, textAlign: "right", fontFamily: "Consolas,monospace" };
 
@@ -4041,7 +4026,7 @@ function CargoLinesEditor({ shipmentId, defaultHbl, blLabel = "HBL", editing, li
   return (
     <div>
       {/* 箱型下拉提示（input list 引用，仍允许手输自定义） */}
-      <datalist id="cargo-container-types">
+      <datalist id={containerTypesId}>
         {CONTAINER_TYPE_OPTIONS.map(t => <option key={t} value={t} />)}
       </datalist>
       <div style={{ fontSize: 12, fontWeight: "bold", color: "#444", marginBottom: 6, marginTop: 12 }}>
@@ -4091,7 +4076,7 @@ function CargoLinesEditor({ shipmentId, defaultHbl, blLabel = "HBL", editing, li
                       <button
                         type="button"
                         title="跳到对应分票详情页"
-                        onClick={() => window.open(`#/sea_export?id=${r.shipment_id}`, "_blank")}
+                        onClick={() => window.location.assign(orderHref(r.shipment_id))}
                         style={{ flexShrink: 0, padding: "0 4px", fontSize: 11, lineHeight: "16px", border: "1px solid #d9d9d9", background: "#fafafa", cursor: "pointer", color: "#1990ff" }}
                       >↗</button>
                     )}
@@ -4099,7 +4084,7 @@ function CargoLinesEditor({ shipmentId, defaultHbl, blLabel = "HBL", editing, li
                 </td>
                 <td style={cellBody}><input style={cellInput} value={r.container_no || ""} onChange={e => updateRow(i, "container_no", e.target.value)} disabled={!editing} /></td>
                 <td style={cellBody}><input style={cellInput} value={r.seal_no || ""} onChange={e => updateRow(i, "seal_no", e.target.value)} disabled={!editing} /></td>
-                <td style={cellBody}><input list="cargo-container-types" style={cellInput} value={r.container_type || ""} onChange={e => updateRow(i, "container_type", e.target.value)} disabled={!editing} /></td>
+                <td style={cellBody}><input list={containerTypesId} style={cellInput} value={r.container_type || ""} onChange={e => updateRow(i, "container_type", e.target.value)} disabled={!editing} /></td>
                 <td style={cellBody}><input style={cellInput} value={r.product_name_en || ""} onChange={e => updateRow(i, "product_name_en", e.target.value.toUpperCase())} disabled={!editing} /></td>
                 <td style={cellBody}><input style={cellInput} value={r.hs_code || ""} onChange={e => updateRow(i, "hs_code", e.target.value)} disabled={!editing} /></td>
                 <td style={cellBody}><input style={cellInputNum} value={r.qty ?? ""} onChange={e => updateRow(i, "qty", e.target.value)} disabled={!editing} /></td>
@@ -4612,6 +4597,7 @@ function DocsPanel({ shipmentId, canPrint, blType }) {
 }
 
 function ChargesPanel({ ref, order, role, user, isLocked }) {
+  const unitsId = useId();
   const [arRows, setArRows] = useState([]);   // 应收（含已存+草稿）
   const [apRows, setApRows] = useState([]);   // 应付（含已存+草稿）
   const [chargeItems, setChargeItems] = useState([]);
@@ -5306,7 +5292,7 @@ function ChargesPanel({ ref, order, role, user, isLocked }) {
                   {/* 单位 */}
                   <td>
                     {rowEditable ? (
-                      <input list="unit-suggestions" value={r.unit || ""} onChange={e => updateRow(direction, rowId, { unit: e.target.value })} style={inlineInput} placeholder="票" />
+                      <input list={unitsId} value={r.unit || ""} onChange={e => updateRow(direction, rowId, { unit: e.target.value })} style={inlineInput} placeholder="票" />
                     ) : (r.unit || "—")}
                   </td>
                   {/* 数量 */}
@@ -5448,7 +5434,7 @@ function ChargesPanel({ ref, order, role, user, isLocked }) {
       )}
 
       {/* 单位建议 datalist */}
-      <datalist id="unit-suggestions">
+      <datalist id={unitsId}>
         {UNIT_SUGGESTIONS.map(u => <option key={u} value={u} />)}
       </datalist>
 
@@ -6926,7 +6912,7 @@ function CopyPartiesModal({ open, onClose, currentShipmentId, customer, overseas
                 {rows.map(r => (
                   <tr key={r.id} style={{ borderBottom: "1px solid #f0f0f0" }}>
                     <td style={{ padding: "8px 10px", fontFamily: "Consolas,monospace" }}>
-                      <a href={`#/sea_export?id=${r.id}`} target="_blank" rel="noopener" className="lk" style={{ color: "#1990FF" }}>
+                      <a href={orderHref(r.id)} className="lk" style={{ color: "#1990FF" }}>
                         {r.order_no}
                       </a>
                     </td>

@@ -104,7 +104,15 @@ export default function App() {
 
   // ── 监听 hash 变化（浏览器前进/后退） ──
   useEffect(() => {
-    const onHashChange = () => setRoute(getRouteFromHash());
+    const onHashChange = e => {
+      const next = getRouteFromHash();
+      if (new URL(e.oldURL).hash.split("?")[0] === "#/sea_export" && next !== "sea_export" &&
+          !window.dispatchEvent(new Event("bansar:orders-leave", { cancelable: true }))) {
+        window.history.replaceState(null, "", e.oldURL);
+        return;
+      }
+      setRoute(next);
+    };
     window.addEventListener("hashchange", onHashChange);
     return () => window.removeEventListener("hashchange", onHashChange);
   }, []);

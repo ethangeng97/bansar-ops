@@ -1,8 +1,6 @@
-import OpsShell from "./OpsShell.jsx";
-
-export default function OrderWorkspace({ user, onLogout, canLeave, title, section, status, actions, children }) {
+export default function OrderWorkspace({ title, section, status, actions, children }) {
   return (
-    <OpsShell user={user} onLogout={onLogout} activeModule="sea_export" canLeave={canLeave}>
+    <>
       <header className="page-head order-heading">
         <div>
           <div className="title-row"><h1>{title}</h1>{status && <span className="order-status">{status}</span>}</div>
@@ -11,6 +9,6 @@ export default function OrderWorkspace({ user, onLogout, canLeave, title, sectio
         {actions && <div className="acts">{actions}</div>}
       </header>
       <div className="tms card order-card">{children}</div>
-    </OpsShell>
+    </>
   );
 }

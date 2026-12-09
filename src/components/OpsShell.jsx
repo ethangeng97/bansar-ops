@@ -110,7 +110,7 @@ function NotifBell() {
           </div>
           {n === 0 && <div style={{ padding: "18px 12px", fontSize: 12, color: "#999", textAlign: "center" }}>暂无未处理异动</div>}
           {list.map(item => (
-            <div key={item.id} onClick={() => window.open(`#/sea_export?id=${item.shipment_id}`, "_blank")} style={{
+            <div key={item.id} onClick={() => { setOpen(false); window.location.assign(`#/sea_export?id=${encodeURIComponent(item.shipment_id)}`); }} style={{
               padding: "8px 12px", borderBottom: "1px solid #f5f5f5", fontSize: 12, cursor: "pointer" }}>
               <div style={{ color: "#333" }}>{item.summary}</div>
               {item._shp?.mbl_no && (
@@ -142,20 +142,18 @@ export default function OpsShell({
   canLeave = () => true,
   children,
 }) {
-  const [collapsed, setCollapsed] = useState(() => {
-    if (window.matchMedia("(max-width: 760px)").matches) return true;
-    try {
-      const saved = sessionStorage.getItem("ops-side-collapsed");
-      if (saved !== null) return saved === "true";
-    } catch { /* Storage is optional. */ }
-    return false;
-  });
-
-  const toggleSide = () => {
-    setCollapsed(!collapsed);
-    if (window.matchMedia("(max-width: 760px)").matches) return;
-    try { sessionStorage.setItem("ops-side-collapsed", String(!collapsed)); } catch { /* optional */ }
+  const [collapsed, setCollapsed] = useState(true);
+  const menuButton = useRef(null);
+  const closeMenu = () => {
+    setCollapsed(true);
+    menuButton.current?.focus();
   };
+  useEffect(() => {
+    if (collapsed) return;
+    const escape = e => { if (e.key === "Escape") closeMenu(); };
+    window.addEventListener("keydown", escape);
+    return () => window.removeEventListener("keydown", escape);
+  }, [collapsed]);
   const goToPortal = (nextTab, moduleKey) => {
     if (!canLeave()) return;
     rememberPortalNav(nextTab, moduleKey);
@@ -174,7 +172,9 @@ export default function OpsShell({
           title="收起 / 展开左侧面板"
           aria-expanded={!collapsed}
           aria-label="收起 / 展开左侧面板"
-          onClick={toggleSide}
+          ref={menuButton}
+          aria-controls="ops-navigation"
+          onClick={() => setCollapsed(v => !v)}
         >
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true">
             <path d="M4 7h16M4 12h16M4 17h16"/>
@@ -203,7 +203,7 @@ export default function OpsShell({
       </header>
 
       <div className="ops-body">
-        <aside className="ops-side">
+        <aside className="ops-side" id="ops-navigation" aria-label="业务导航">
           <div className="tabs">
             {["看板", "模块", "待办"].map(t => (
               <button type="button" key={t} className={"tb2" + (tab === t ? " act" : "")} onClick={() => onTab ? onTab(t) : goToPortal(t)}>
@@ -219,7 +219,7 @@ export default function OpsShell({
               <button type="button" disabled={!m.active}
                 key={m.key}
                 className={"it" + (activeModule === m.key ? " act" : "") + (!m.active ? " off" : "")}
-                onClick={() => onSelectModule ? onSelectModule(m) : goToPortal("模块", m.key)}
+                onClick={() => { closeMenu(); if (onSelectModule) onSelectModule(m); else goToPortal("模块", m.key); }}
                 title={!m.active ? "该模块开发中" : ""}
               >
                 <Icon name={m.icon}/>
@@ -238,7 +238,7 @@ export default function OpsShell({
                   const c = todoCounts?.[n.code] || { untouched: 0, inProgress: 0, total: 0 };
                   const tip = `进行中 ${c.inProgress}・未维护 ${c.untouched}`;
                   return (
-                    <div key={n.code} className="todo-it" onClick={() => onOpenSop?.(n.code)} title={tip}>
+                    <div key={n.code} className="todo-it" onClick={() => { closeMenu(); onOpenSop?.(n.code); }} title={tip}>
                       <span>{n.zh}</span>
                       <span className={"todo-cnt" + (c.total === 0 ? " zero" : "")}>
                         {c.inProgress > 0 && <b className="p">{c.inProgress}</b>}
@@ -256,7 +256,7 @@ export default function OpsShell({
             )}
           </div>
         </aside>
-        {!collapsed && <button type="button" className="ops-side-backdrop" onClick={toggleSide} aria-label="收起导航" />}
+        {!collapsed && <button type="button" className="ops-side-backdrop" onClick={closeMenu} aria-label="收起导航" />}
         <main className="ops-main">{children}</main>
       </div>
     </div>

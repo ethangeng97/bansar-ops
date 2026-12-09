@@ -1,7 +1,7 @@
 // ═══════════════════════════════════════════════════════════════
 // Bansar OPS - 门户首页
 // - v5c 壳层：白顶栏 + 左侧 看板/模块/待办 + 工作区
-// - "模块" tab：流程图，点节点新 tab 打开页面
+// - "模块" tab：流程图，点击节点进入相应页面
 // - "待办" tab：SOP 节点列表 + 未完成数量（实时查 Supabase），点击 → 列表过滤页
 // ═══════════════════════════════════════════════════════════════
 
@@ -181,7 +181,8 @@ export default function Portal({ user, onLogout }) {
       return;
     }
     if (!node.href) return;
-    window.open(node.href, "_blank");
+    if (node.href.startsWith("#/sea_export")) window.location.assign(node.href);
+    else window.open(node.href, "_blank");
   };
 
   // 点浮层外关闭
@@ -197,7 +198,7 @@ export default function Portal({ user, onLogout }) {
   }, [submenuFor]);
 
   const openSopNode = (nodeCode) => {
-    window.open(`#/sea_export?sop=${nodeCode}`, "_blank");
+    window.location.assign(`#/sea_export?sop=${nodeCode}`);
   };
 
   const modLabel = MODULES.find(m => m.key === activeModule)?.zh || "海运出口";
@@ -302,7 +303,7 @@ export default function Portal({ user, onLogout }) {
         <section className="sec">
           <div className="todo-doc">
             <h3>SOP 节点待办</h3>
-            <p>左侧 SOP 列表显示每个节点下"未完成的订单数量"。点击任一节点（如 <b className="k">验货</b>），将在新标签页打开海运出口列表，自动筛选出所有该节点未完成的订单。</p>
+            <p>左侧 SOP 列表显示每个节点下"未完成的订单数量"。点击任一节点（如 <b className="k">验货</b>），即可在海运出口列表查看该节点未完成的订单。</p>
             <p className="sub">
               · 数字格式：<b className="a">进行中</b> + <span className="u">未维护</span>。
               "进行中"表示状态字段已设但还没到完成态，"未维护"表示该字段从未被填写（多为历史单）。
@@ -340,7 +341,7 @@ export default function Portal({ user, onLogout }) {
                 key={si}
                 onClick={() => {
                   setSubmenuFor(null);
-                  if (sub.href) window.open(sub.href, "_blank");
+                  if (sub.href) window.location.assign(sub.href);
                 }}
                 style={{
                   padding: "8px 12px",

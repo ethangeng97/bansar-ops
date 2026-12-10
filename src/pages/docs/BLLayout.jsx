@@ -57,13 +57,7 @@ function firstValidDate(...values) {
   return null;
 }
 
-function pickIssueDate(shipment, mode, isMbl) {
-  const telexDate = firstValidDate(
-    shipment.swb_date,
-    shipment.telex_release_date
-  );
-  if (mode === "telex") return telexDate;
-
+function pickIssueDate(shipment, isMbl) {
   // 兼容新字段 issue_date，也兼容旧 MBL/HBL 页签里曾经使用过的字段名。
   return isMbl
     ? firstValidDate(shipment.issue_date, shipment.date_of_issue, shipment.hbl_date_of_issue)
@@ -490,7 +484,7 @@ export default function BLLayout({ shipmentId, onBack, mode, variant = "hbl", em
   const partyConsignee = isMbl ? (s.mbl_consignee || s.consignee) : s.consignee;
   const partyNotify    = isMbl ? (s.mbl_notify_party || s.notify_party) : s.notify_party;
   const onBoardDate = s.atd ? formatDateLong(s.atd) : (s.etd ? formatDateLong(s.etd) : "—");
-  const issueDate = formatDateLong(pickIssueDate(s, mode, isMbl));
+  const issueDate = formatDateLong(pickIssueDate(s, isMbl));
 
   const isDraft    = mode === "draft";
   const isCopy     = mode === "copy";

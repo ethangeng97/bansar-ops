@@ -16,6 +16,7 @@
 import { useEffect, useRef, useState } from "react";
 import { supabase } from "../../supabase.js";
 import { combineMarks } from "../../lib/marks.js";
+import { buildCombinedHbl, combinedHblCandidates, consoleParent } from "../../lib/combined-hbl.js";
 import { exportDraftBLToXlsx } from "../../lib/draft-bl-xlsx.js";
 import { exportBlToXlsx } from "../../lib/bl-xlsx.js";
 import {
@@ -71,8 +72,8 @@ export default function BLLayout({ shipmentId, onBack, mode, variant = "hbl", em
   const onLoadErrorRef = useRef(onLoadError);
   const [shipment, setShipment] = useState(null);
   const [company, setCompany]   = useState(null);
-  const [cargoItems, setCargo]  = useState([]);
-  const [containers, setContainers] = useState([]);  // shipment_containers 关联表
+  const [sourceCargo, setCargo]  = useState([]);
+  const [sourceContainers, setContainers] = useState([]);  // shipment_containers 关联表
   const [loading, setLoading]   = useState(true);
   // 合并明细：自拼分票默认开（货代典型场景：多 SKU 拼一只柜，提单只显示汇总一行）
   const [consolidate, setConsolidate] = useState(false);
@@ -82,6 +83,28 @@ export default function BLLayout({ shipmentId, onBack, mode, variant = "hbl", em
   const [pdfPassword, setPdfPassword] = useState("");
   const [pdfPasswordConfirm, setPdfPasswordConfirm] = useState("");
   const [pdfPasswordError, setPdfPasswordError] = useState("");
+  const [mergePanel, setMergePanel] = useState(false);
+  const [mergeBusy, setMergeBusy] = useState(false);
+  const [mergeError, setMergeError] = useState("");
+  const [mergeSources, setMergeSources] = useState(null);
+  const [mergeSelection, setMergeSelection] = useState([]);
+  const [mergedDocument, setMergedDocument] = useState(null);
+
+  const canMergeHbl = !embedded && mode === "draft" && !isMbl && !!consoleParent(shipment);
+  const combined = canMergeHbl && mergedDocument?.anchorId === shipmentId ? mergedDocument : null;
+  const cargoItems = combined?.cargo || sourceCargo;
+  const containers = combined ? [combined.container] : sourceContainers;
+  const documentFileStem = () =>
+    makeBlFileStem(shipment, isMbl, mode) + (combined ? "_COMBINED" : "");
+
+  useEffect(() => {
+    setMergePanel(false);
+    setMergeBusy(false);
+    setMergeError("");
+    setMergeSources(null);
+    setMergeSelection([]);
+    setMergedDocument(null);
+  }, [shipmentId]);
 
   useEffect(() => { onReadyRef.current = onReady; }, [onReady]);
   useEffect(() => { onLoadErrorRef.current = onLoadError; }, [onLoadError]);
@@ -207,7 +230,7 @@ export default function BLLayout({ shipmentId, onBack, mode, variant = "hbl", em
   }, [loading, shipment, isMbl, mode]);
 
   const print = () => {
-    printDocument(makeBlFileStem(shipment, isMbl, mode));
+    printDocument(documentFileStem());
   };
 
   const closePdfPassword = () => {
@@ -228,7 +251,7 @@ export default function BLLayout({ shipmentId, onBack, mode, variant = "hbl", em
     setPdfPasswordError("");
     try {
       await downloadDocumentPdf({
-        filename: makeBlFileStem(shipment, isMbl, mode),
+        filename: documentFileStem(),
         pageSelector: ".hbl-page",
         singlePagePerElement: true,
         editableText: true,
@@ -249,6 +272,48 @@ export default function BLLayout({ shipmentId, onBack, mode, variant = "hbl", em
   if (!shipment) return <div style={{ padding: 24 }}>票号不存在</div>;
 
   const s = shipment;
+  const mergeCandidates = mergeSources?.anchorId === shipmentId
+    ? combinedHblCandidates(mergeSources.anchor, mergeSources.siblings, mergeSources.items)
+    : [];
+  const loadMergePanel = async () => {
+    setMergePanel(true);
+    setMergeBusy(true);
+    setMergeError("");
+    setMergeSources(null);
+    setMergeSelection([s.id]);
+    try {
+      // Query only this master group through existing shipment permissions.
+      const { data: bills, error: billError } = await supabase.from("shipments")
+        .select("id,order_no,shipment_type,customer,booking_no,mbl_no,hbl_no,po,pol,pod,vessel,voyage")
+        .like("order_no", consoleParent(s) + "-%");
+      if (billError) throw billError;
+      const anchor = (bills || []).find(bill => bill.id === s.id);
+      if (!anchor) throw new Error("找不到当前分票，请刷新后重试。");
+      // A changed anchor reference must be reopened; do not combine new cargo with a stale header.
+      if (["order_no", "customer", "booking_no", "mbl_no", "hbl_no", "po", "pol", "pod", "vessel", "voyage"]
+        .some(field => String(anchor[field] ?? "") !== String(s[field] ?? ""))) {
+        throw new Error("当前分票已更新，请刷新核对件后重试。");
+      }
+      const siblings = (bills || []).filter(bill =>
+        bill.id === s.id || (bill.customer === anchor.customer && consoleParent(bill) === consoleParent(anchor)));
+      const { data: items, error: cargoError } = await supabase.from("cargo_items")
+        .select("*").in("shipment_id", siblings.map(bill => bill.id)).order("sort_order");
+      if (cargoError) throw cargoError;
+      setMergeSources({ anchorId: s.id, anchor, siblings, items: items || [] });
+    } catch (error) {
+      setMergeError(error.message || "加载同柜分票失败，请重试。");
+    } finally {
+      setMergeBusy(false);
+    }
+  };
+  const applyCombinedDraft = () => {
+    if (mergeSources?.anchorId !== shipmentId) return;
+    const result = buildCombinedHbl(mergeSources.anchor, mergeSources.siblings, mergeSources.items, mergeSelection);
+    if (!result) return setMergeError("请选择当前票及至少一条已核实的同柜、同委托方分票。");
+    setConsolidate(true);
+    setMergedDocument({ ...result, anchorId: shipmentId });
+    setMergePanel(false);
+  };
   const co = company || {};
 
   // 货物数据：优先用 shipment_containers 关联表，没有时 fallback 到 shipments 单字段
@@ -321,7 +386,7 @@ export default function BLLayout({ shipmentId, onBack, mode, variant = "hbl", em
     const order = [];
     const map = new Map();
     for (const it of cargoItems) {
-      const key = [it.product_name_en || "", it.hs_code || "", it.container_no || "", it.marks || ""].join("|");
+      const key = JSON.stringify([it.product_name_en, it.hs_code, it.container_no, it.marks, it.documentPo].map(value => value || ""));
       if (!map.has(key)) {
         map.set(key, {
           ...it,
@@ -376,7 +441,9 @@ export default function BLLayout({ shipmentId, onBack, mode, variant = "hbl", em
       }),
       { qty: 0, gw: 0, cbm: 0 }
     );
-    const ciProducts = dedupProducts(mergedCargo.map(it => it.product_name_en).filter(Boolean));
+    const ciProducts = combined
+      ? [...new Set(mergedCargo.map(it => [it.product_name_en, it.documentPo].filter(Boolean).join(" / ")))]
+      : dedupProducts(mergedCargo.map(it => it.product_name_en).filter(Boolean));
     const descLine = ciProducts.length > 0
       ? ciProducts.join("\n")
       : (s.desc_en || s.description || s.cargo_type || "GENERAL CARGO");
@@ -429,7 +496,7 @@ export default function BLLayout({ shipmentId, onBack, mode, variant = "hbl", em
       cnInfoBlock = lines.join("\n");
     }
 
-    const poLine = formatPoLine(s.po);
+    const poLine = combined ? null : formatPoLine(s.po);
     rows = [{
       cnInfo: cnInfoBlock,
       // 汇总单行也要保留全部唛头：票级唛头 + 明细唛头一起去重展示。
@@ -470,7 +537,7 @@ export default function BLLayout({ shipmentId, onBack, mode, variant = "hbl", em
   if (cargoPages.length === 0) cargoPages.push([]);
   const totalCargoPages = cargoPages.length;
   const totalPages = totalCargoPages + 1; // +1 是 Terms 页
-  const fileStem = makeBlFileStem(s, isMbl, mode);
+  const fileStem = documentFileStem();
 
   // 主单(MBL)取 mbl_no, 分单(HBL)取 hbl_no(缺省合成 BSNR 号)
   const blNo = isMbl
@@ -483,7 +550,9 @@ export default function BLLayout({ shipmentId, onBack, mode, variant = "hbl", em
   const partyShipper   = isMbl ? (s.mbl_shipper || s.shipper) : s.shipper;
   const partyConsignee = isMbl ? (s.mbl_consignee || s.consignee) : s.consignee;
   const partyNotify    = isMbl ? (s.mbl_notify_party || s.notify_party) : s.notify_party;
-  const onBoardDate = s.atd ? formatDateLong(s.atd) : (s.etd ? formatDateLong(s.etd) : "—");
+  const onBoardDate = combined
+    ? (s.atd && new Date(s.atd) <= new Date() ? formatDateLong(s.atd) : "—")
+    : (s.atd ? formatDateLong(s.atd) : (s.etd ? formatDateLong(s.etd) : "—"));
   const issueDate = formatDateLong(pickIssueDate(s, isMbl));
 
   const isDraft    = mode === "draft";
@@ -496,7 +565,7 @@ export default function BLLayout({ shipmentId, onBack, mode, variant = "hbl", em
   const isCollect = freightTermStr.includes("COLLECT") || (s.freight_terms || "").includes("到付");
 
   const blType = s.bl_type || "正本提单";
-  const numOriginals = blType === "电放" ? "ZERO (TELEX RELEASE)"
+  const numOriginals = combined ? "—" : blType === "电放" ? "ZERO (TELEX RELEASE)"
                      : blType === "海运单" ? "ZERO (SEAWAY BILL)"
                      : "THREE (3)";
 
@@ -510,7 +579,7 @@ export default function BLLayout({ shipmentId, onBack, mode, variant = "hbl", em
       await exportBlToXlsx({
         filename: fileStem,
         doc: {
-          companyEn, logoUrl: co.logo_url, stampUrl: co.stamp_url, signatureUrl: co.signature_url,
+          companyEn, logoUrl: co.logo_url, stampUrl: combined ? null : co.stamp_url, signatureUrl: combined ? null : co.signature_url,
           blNo, blNoLabel, bookingNo: s.booking_no || "", designation, formCode, totalPages,
           badge: isDraft ? "DRAFT — Subject to Confirmation" : isCopy ? "COPY NON-NEGOTIABLE" : isTelex ? "TELEX RELEASE" : "",
           shipper: partyShipper || "—",
@@ -653,10 +722,13 @@ export default function BLLayout({ shipmentId, onBack, mode, variant = "hbl", em
           <span style={{ marginLeft: 8, color: "#999" }}>· 共 {totalPages} 页</span>
         </span>
         <div style={{ flex: 1 }} />
+        {canMergeHbl && <button style={btn} disabled={pdfBusy || excelBusy || mergeBusy}
+          onClick={loadMergePanel}>按分票合并出核对件</button>}
         <label style={{ fontSize: 12, color: "#333", cursor: "pointer", userSelect: "none" }}>
           <input
             type="checkbox"
             checked={consolidate}
+            disabled={!!combined}
             onChange={e => setConsolidate(e.target.checked)}
             style={{ verticalAlign: "middle", marginRight: 4 }}
           />
@@ -673,10 +745,46 @@ export default function BLLayout({ shipmentId, onBack, mode, variant = "hbl", em
         <button onClick={downloadExcel} disabled={excelBusy} style={{ ...btn, opacity: excelBusy ? 0.65 : 1 }}>
           {excelBusy ? "生成 Excel..." : "下载 Excel"}
         </button>
-        <button onClick={() => exportDraftBLToXlsx(shipmentId)} style={btn} title="船公司 SI 补料模板格式">下载 SI 格式 Excel</button>
+        {!combined && <button onClick={() => exportDraftBLToXlsx(shipmentId)} style={btn} title="船公司 SI 补料模板格式">下载 SI 格式 Excel</button>}
         <button onClick={() => downloadDocumentHtml({ filename: fileStem })} style={btn}>下载 HTML</button>
         <button onClick={print} style={btn}>🖨 打印</button>
       </div>}
+
+      {!embedded && combined && (
+        <div className="no-print" style={{ padding: "10px 16px", background: "#edf6ff" }}>
+          合并核对件：{combined.sources.map(bill => bill.hbl_no || bill.order_no).join("、")}
+          {" · "}仅影响本次出单，舱单和分票未改动。
+          <button style={{ ...btn, marginLeft: 12 }} disabled={pdfBusy || excelBusy}
+            onClick={() => setMergedDocument(null)}>返回单票核对件</button>
+        </div>
+      )}
+      {!embedded && mergePanel && canMergeHbl && (
+        <div className="no-print" style={{ margin: "12px auto", maxWidth: 760, padding: 16,
+          border: "1px solid #cdd9ec", background: "#fff", borderRadius: 6 }}>
+          <h2 style={{ fontSize: 16, marginTop: 0 }}>按分票合并出核对件</h2>
+          <p>沿用当前票 {blNo} 的抬头和提单号。只可选同一母拼、同一委托方、同一个箱且资料齐全的分票；不会写回订单。</p>
+          {mergeBusy && <p role="status">正在核对同柜分票…</p>}
+          {mergeError && <p role="alert">{mergeError}</p>}
+          {!mergeBusy && !mergeError && mergeCandidates.length < 2 &&
+            <p>没有可合并的分票。请检查提单号、委托方、箱号、封号、箱型、包装单位和货物明细。</p>}
+          {mergeCandidates.map(({ bill, box, rows }) => (
+            <label key={bill.id} style={{ display: "block", margin: "8px 0" }}>
+              <input type="checkbox" disabled={bill.id === s.id}
+                checked={mergeSelection.includes(bill.id)}
+                onChange={event => {
+                  const checked = event.target.checked;
+                  setMergeSelection(ids => checked ? [...ids, bill.id] : ids.filter(id => id !== bill.id));
+                }} />
+              {" "}{bill.hbl_no || bill.order_no} · {bill.po || "未填 PO"} · {box}
+              {" · "}{rows.reduce((total, row) => total + Number(row.qty), 0)} {rows[0].package_unit}
+              {bill.id === s.id ? "（抬头票）" : ""}
+            </label>
+          ))}
+          <button style={btnPrimary} disabled={mergeBusy || mergeSelection.length < 2 || mergeCandidates.length < 2}
+            onClick={applyCombinedDraft}>预览合并核对件</button>
+          <button style={{ ...btn, marginLeft: 8 }} onClick={() => setMergePanel(false)}>关闭</button>
+        </div>
+      )}
 
       {!embedded && showPdfPassword && (
         <div
@@ -756,7 +864,7 @@ export default function BLLayout({ shipmentId, onBack, mode, variant = "hbl", em
           partyShipper={partyShipper} partyConsignee={partyConsignee} partyNotify={partyNotify}
           onBoardDate={onBoardDate} issueDate={issueDate}
           isPrepaid={isPrepaid} isCollect={isCollect}
-          numOriginals={numOriginals} blType={blType} carrierName={carrierName}
+          numOriginals={numOriginals} blType={blType} carrierName={carrierName} combined={!!combined}
         />
       ))}
 
@@ -776,7 +884,7 @@ function CargoPage({
   s, co, blNo, blNoLabel = "B/L No.", designation, formCode = "BNSR-HBL",
   partyShipper, partyConsignee, partyNotify,
   onBoardDate, issueDate,
-  isPrepaid, isCollect, numOriginals, blType, carrierName,
+  isPrepaid, isCollect, numOriginals, blType, carrierName, combined = false,
 }) {
   return (
     <div className="hbl-page">
@@ -1165,7 +1273,7 @@ function CargoPage({
 
               <div style={{ position: "relative", marginTop: 14, minHeight: 110 }}>
                 {/* 印章：左挪 28px，不贴右边缘 */}
-                {co.stamp_url ? (
+                {!combined && (co.stamp_url ? (
                   <img src={co.stamp_url} alt="stamp"
                        style={{ position: "absolute", right: 28, top: -10,
                                 maxWidth: 160, maxHeight: 120, opacity: 0.9 }} />
@@ -1179,10 +1287,10 @@ function CargoPage({
                   }}>
                     Company<br/>Stamp
                   </div>
-                )}
+                ))}
 
                 {/* 签名（如有） */}
-                {co.signature_url && (
+                {!combined && co.signature_url && (
                   <img src={co.signature_url} alt="signature"
                        style={{ position: "absolute", left: 0, top: 30,
                                 maxWidth: 160, maxHeight: 50, opacity: 0.9 }} />

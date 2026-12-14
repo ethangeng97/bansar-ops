@@ -18,6 +18,7 @@ import { buildSino56Manifest, downloadArrayBufferAsXls } from "../lib/sino56-man
 import { exportDraftBLToXlsx } from "../lib/draft-bl-xlsx.js";
 import Statement from "./docs/Statement.jsx";
 import AttachmentsPanel from "../components/AttachmentsPanel.jsx";
+import ReviewBoard from "../components/review/ReviewBoard.jsx";
 import HistoryModal from "../components/HistoryModal.jsx";
 import BookingTemplateModal from "../components/BookingTemplateModal.jsx";
 import {
@@ -2349,6 +2350,7 @@ function OrderDetail({ order, role, user, editorRef, onBack, onDeleted, onNew, o
   const inheritTitle = "随主单填写，分票自动继承（主单保存后同步）";
 
   const titlePrefix = order.shipment_type === "LCL" ? "拼箱" : order.shipment_type === "Console" ? "自拼" : "整箱";
+  const reviewTabs = ["admin","operator"].includes(role) ? ["单证核对"] : [];
   const isLocked = order.lifecycle === "已完结" || order.lifecycle === "已关闭";
 
   // 主拼判定：自拼柜 且 order_no 不含 -N 后缀
@@ -2396,6 +2398,7 @@ function OrderDetail({ order, role, user, editorRef, onBack, onDeleted, onNew, o
       "created_by", "completed_by",
       "entry_done", "entry_number",
       "qc_status", "space_status", "mbl_status", "hbl_status", "finance_status",
+      "booking_confirmed_at", "space_released_at", "container_released_at", "atd", "atd_carrier",
       "parent_id",
       "_customer_backup", "_supplier_backup", "_order_no_backup",
       "lifecycle",  // 让新订单从"处理中"开始
@@ -2922,8 +2925,8 @@ function OrderDetail({ order, role, user, editorRef, onBack, onDeleted, onNew, o
         {(isCreating
           ? ["作业"]
           : isMaster
-            ? ["作业", "小票", "费用", "凭证", "代理对账单", "附件", "SOP 进度"]
-            : ["作业", "费用", "凭证", "代理对账单", "附件", "SOP 进度"]
+            ? ["作业", "小票", ...reviewTabs, "费用", "凭证", "代理对账单", "附件", "SOP 进度"]
+            : ["作业", ...reviewTabs, "费用", "凭证", "代理对账单", "附件", "SOP 进度"]
         ).map(t => (
           <div key={t} className={"bt " + (tab === t ? "act" : "")} onClick={() => setTab(t)}>
             {t === "SOP 进度" && (
@@ -3038,8 +3041,8 @@ function OrderDetail({ order, role, user, editorRef, onBack, onDeleted, onNew, o
                 </Df>
 
                 <Df label="出运状态">
-                  <select value={v("space_status") || "未订舱"} onChange={e => ch("space_status", e.target.value)} disabled={!editing}>
-                    <option>未订舱</option><option>已订舱</option>
+                  <select value={v("space_status") || "Wait Info"} onChange={e => ch("space_status", e.target.value)} disabled={!editing}>
+                    {SOP_NODES.find(n=>n.code==="booking").options.map(o=><option key={o.v} value={o.v}>{o.zh}</option>)}
                   </select>
                 </Df>
                 <Df label="船名" refLabel>
@@ -3891,6 +3894,9 @@ function OrderDetail({ order, role, user, editorRef, onBack, onDeleted, onNew, o
           <AttachmentsPanel shipmentId={order.id} user={user} />
         )}
 
+        {reviewTabs.length > 0 && (tab === "单证核对" || tab === "SOP 进度") && (
+          <ReviewBoard key={order.id+tab+order.updated_at} order={order} user={user} sop={tab==="SOP 进度"} />
+        )}
         {tab === "SOP 进度" && (
           <SopProgress shipment={order} onUpdate={updateField} disabled={isLocked} />
         )}

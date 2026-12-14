@@ -57,7 +57,7 @@ export async function recalcSpotStatus(spotId, { force = false } = {}) {
 // @param {object} opts
 //   mode:
 //     "cancel"   整柜退关（默认）：解绑现舱(spot_booking_id=null)、
-//                标 space_status=Cancelled、盖 space_released_at，订单保留
+//                标 space_status=Cancelled、清除放舱记录，订单保留
 //     "partial"  部分退关：减少 qty_container（仍占用现舱，只是少占几柜）
 //     "reassign" 改配到另一现舱：spot_booking_id 换成 newSpotId，并把船期同步成新现舱
 //   returnQty   partial 模式：退回的柜数（需 1 ~ 当前柜数-1）
@@ -74,8 +74,7 @@ export async function returnSlotToSpot(shipment, opts = {}) {
   const oldSpotId = shipment?.spot_booking_id || null;
   if (!shipId) return { ok: false, reason: "缺少订单 id" };
 
-  // 注意：本项目用的是 supabase.js 自带的 new Date()，浏览器端可用
-  const stamp = new Date().toISOString();
+  // 退还现舱不能作为船公司放舱凭证。改配后需按新航次重新确认。
   const cur = numQty(shipment.qty_container);
   let qtyReturned = cur;
 
@@ -87,7 +86,8 @@ export async function returnSlotToSpot(shipment, opts = {}) {
     }
     qtyReturned = back;
     const { error } = await supabase.from("shipments")
-      .update({ qty_container: String(cur - back), space_released_at: stamp })
+      .update({ qty_container: String(cur - back), space_released_at: null,
+        ...(shipment.space_status==="Released" ? {space_status:"Booked"} : {}) })
       .eq("id", shipId);
     if (error) return { ok: false, reason: error.message };
   } else if (mode === "reassign") {
@@ -97,7 +97,7 @@ export async function returnSlotToSpot(shipment, opts = {}) {
     const { data: ns } = await supabase.from("spot_bookings")
       .select("carrier, vessel, voyage, pol, pod, etd, eta, booking_no, mbl_no")
       .eq("id", newSpotId).single();
-    const patch = { spot_booking_id: newSpotId, space_released_at: stamp };
+    const patch = { spot_booking_id: newSpotId, space_released_at: null, booking_confirmed_at: null, space_status: "Wait Info" };
     if (ns) Object.assign(patch, {
       carrier: ns.carrier, vessel: ns.vessel, voyage: ns.voyage,
       pol: ns.pol, pod: ns.pod, etd: ns.etd, eta: ns.eta,
@@ -107,7 +107,7 @@ export async function returnSlotToSpot(shipment, opts = {}) {
     if (error) return { ok: false, reason: error.message };
   } else {
     // cancel：整柜退关，解绑现舱，订单保留
-    const patch = { spot_booking_id: null, space_released_at: stamp };
+    const patch = { spot_booking_id: null, space_released_at: null, booking_confirmed_at: null, space_status: "Wait Info" };
     if (markCancelled) patch.space_status = "Cancelled";
     const { error } = await supabase.from("shipments").update(patch).eq("id", shipId);
     if (error) return { ok: false, reason: error.message };

@@ -187,6 +187,16 @@ function createClient() {
   //   await supabase.storage.from("bucket").remove(["path1", "path2"])
   const storage = {
     from: (bucket) => ({
+      // Private review files are fetched with the current session on each
+      // request. The copied review link contains no transferable file token.
+      download: async path => {
+        const url = `${SUPABASE_URL}/storage/v1/object/authenticated/${bucket}/${path.split("/").map(encodeURIComponent).join("/")}`;
+        const request = () => fetch(url, { headers: headers(), cache: "no-store" });
+        let res = await request();
+        if (res.status === 401 && await refreshIfNeeded()) res = await request();
+        if (!res.ok) throw new Error("File unavailable");
+        return res.blob();
+      },
       upload: async (path, file, { upsert = false } = {}) => {
         const url = `${SUPABASE_URL}/storage/v1/object/${bucket}/${encodeURI(path).replace(/#/g, "%23")}`;
         const h = {

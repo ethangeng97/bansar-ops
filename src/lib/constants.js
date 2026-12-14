@@ -67,10 +67,12 @@ export const SOP_NODES = [
     field: "qc_status",
     icon: "check",
     options: [
-      { v: "未验货",     en: "Not Arranged",  done: false },
-      { v: "审核中",     en: "Under Review",  done: false },
-      { v: "验货未通过", en: "QC Rejected",   done: false, danger: true },
-      { v: "验货通过",   en: "QC Approved",   done: true },
+      { v: "Waiting QC Report", zh: "待验货报告", en: "Waiting QC Report", done: false },
+      { v: "Under Review", zh: "审核中", en: "Under Review", done: false },
+      { v: "QC Reject", zh: "验货未通过", en: "QC Rejected", done: false, danger: true },
+      { v: "QC Approved", zh: "验货通过", en: "QC Approved", done: true },
+      { v: "Supplier QC Self", zh: "工厂自检", en: "Supplier QC", done: false },
+      { v: "Loading First", zh: "先装柜", en: "Loading first", done: false },
     ],
   },
   {
@@ -80,8 +82,10 @@ export const SOP_NODES = [
     field: "space_status",
     icon: "ship",
     options: [
-      { v: "未订舱", en: "Not Booked", done: false },
-      { v: "已订舱", en: "Booked",     done: true  },
+      { v: "Wait Info", zh: "未订舱", en: "Not Booked", done: false },
+      { v: "Booked", zh: "已订舱", en: "Booked", done: true },
+      { v: "Released", zh: "已放舱", en: "Released", done: true },
+      { v: "Cancelled", zh: "已取消", en: "Cancelled", done: false, danger: true },
     ],
   },
   {
@@ -141,7 +145,7 @@ export function nodeStatusOf(shipment, node) {
   const opt = node.options.find(o => o.v === v);
   return {
     value: v || node.options[0].v,    // 没值就用第一个选项作为默认
-    label: opt?.v || node.options[0].v,
+    label: opt?.zh || opt?.v || node.options[0].zh || node.options[0].v,
     en: opt?.en || node.options[0].en,
     done: !!(opt && opt.done),
     danger: !!(opt && opt.danger),

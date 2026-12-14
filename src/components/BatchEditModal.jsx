@@ -15,6 +15,7 @@ import { useState } from "react";
 import { supabase } from "../supabase.js";
 import { Modal, Button, ComboBox } from "./ui.jsx";
 import { filterShipmentPayload } from "../lib/shipment-fields.js";
+import { SOP_NODES } from "../lib/constants.js";
 import { COMMON_CARRIERS } from "../lib/carriers.js";
 
 // 可批量修改的字段清单。type: date | text | select
@@ -30,7 +31,7 @@ const FIELDS = [
   { key: "pod",            label: "卸货港", type: "text" },
   { key: "destination",    label: "目的地", type: "text" },
   { key: "overseas_agent", label: "海外代理", type: "text" },
-  { key: "space_status",   label: "出运状态", type: "select", options: ["未订舱", "已订舱"] },
+  { key: "space_status",   label: "出运状态", type: "select", options: SOP_NODES.find(n=>n.code==="booking").options },
   { key: "si_cutoff",      label: "SI 截止", type: "date" },
   { key: "vgm_cutoff",     label: "VGM 截止", type: "date" },
   { key: "cy_cutoff",      label: "进港截止", type: "date" },
@@ -151,7 +152,7 @@ export default function BatchEditModal({ selected, onClose, onSaved }) {
                     onChange={e => setVal(f.key, e.target.value)}
                     style={inputStyle(on)}>
                     <option value="">（清空）</option>
-                    {f.options.map(o => <option key={o} value={o}>{o}</option>)}
+                    {f.options.map(o => <option key={o.v} value={o.v}>{o.zh}</option>)}
                   </select>
                 )}
                 {f.type === "combo" && (

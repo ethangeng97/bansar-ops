@@ -6,7 +6,7 @@
 
 import { useState, useEffect, lazy, Suspense } from "react";
 import { supabase } from "./supabase.js";
-import { canAccessPage } from "./lib/permissions.js";
+import { canAccessPage, isInternalUser } from "./lib/permissions.js";
 import { setLang } from "./lib/i18n.js";
 import { Spinner } from "./components/ui.jsx";
 import { TmsPlaceholder } from "./components/tms.jsx";
@@ -42,6 +42,7 @@ const SettlementsList = lazy(() => import("./pages/SettlementsList.jsx"));
 const ChargeTypesList = lazy(() => import("./pages/ChargeTypesList.jsx"));
 const ExchangeRatesList = lazy(() => import("./pages/ExchangeRatesList.jsx"));
 const UserRolesList = lazy(() => import("./pages/UserRolesList.jsx"));
+const ExternalOrders = lazy(() => import("./pages/ExternalOrders.jsx"));
 
 // ── 路由表（hash → 页面组件） ──
 const ROUTES = {
@@ -87,9 +88,15 @@ export default function App() {
         const s = supabase.getSession();
         if (s?.access_token && s?.user?.id) {
           const { data } = await supabase.from("user_profiles_view").select("*").eq("id", s.user.id).single();
-          const profile = data || { role: "operator" };
+          const profile = data;
+          if (!profile?.role || profile.id !== s.user.id || profile.active !== true) {
+            supabase.auth.signOut();
+            setAuthError("账号不可用或权限加载失败，请重新登录。 Account unavailable. Please sign in again.");
+            setLoading(false);
+            return;
+          }
           // 加载该角色的定义(data_scope + page_access)用于数据驱动权限
-          if (profile.role) {
+          if (!["customer","supplier","overseas_agent"].includes(profile.role)) {
             const { data: rd } = await supabase.from("roles").select("*").eq("key", profile.role).single();
             if (rd) profile.roleDef = rd;
           }
@@ -130,7 +137,7 @@ export default function App() {
   const logout = () => {
     supabase.auth.signOut();
     setUser(null);
-    window.location.hash = "";
+    if (!window.location.hash.startsWith("#/review/")) window.location.hash = "";
     window.location.reload();
   };
 
@@ -158,6 +165,14 @@ export default function App() {
   }
 
   // ── 已登录 ──
+
+  // External sessions never mount the internal router, regardless of the hash.
+  if (["customer", "supplier", "overseas_agent"].includes(user.profile.role)) {
+    return <Suspense fallback={<Spinner />}>
+      <ExternalOrders user={user} onLogout={logout} expired={sessionExpired} />
+    </Suspense>;
+  }
+  if (!isInternalUser(user)) return <NoAccess onBack={logout} />;
 
   // 会话失效横幅：点"重新登录"清 session 回登录页
   const expiredBanner = sessionExpired ? (
@@ -481,7 +496,7 @@ function LoginScreen({ email, password, authError, onEmail, onPassword, onSubmit
             onChange={e => onPassword(e.target.value)}
           />
         </label>
-        <button type="submit">登录</button>
+        <button type="submit">登录 / Sign in</button>
         <p className="home-link">
           <a href="https://bansargroup.com/">bansargroup.com</a>
         </p>

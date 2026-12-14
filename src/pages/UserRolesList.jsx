@@ -291,7 +291,7 @@ function EditUserDialog({ row, roles, customers, onClose, onDone }) {
         </Row>
       )}
       <Row label="状态">
-        <label style={{ fontSize: 12 }}><input type="checkbox" checked={f.active} onChange={e => setF({ ...f, active: e.target.checked })} /> 启用（取消勾选=停用，停用后仍可登录但业务上视为离职/禁用，按需使用）</label>
+        <label style={{ fontSize: 12 }}><input type="checkbox" checked={f.active} onChange={e => setF({ ...f, active: e.target.checked })} /> 启用（停用后无法进入 OPS 或提交核对）</label>
       </Row>
       <Footer><button onClick={onClose} style={btn} disabled={busy}>取消</button>
         <button onClick={submit} style={btnPrimary} disabled={busy}>{busy ? "保存中..." : "保存"}</button></Footer>

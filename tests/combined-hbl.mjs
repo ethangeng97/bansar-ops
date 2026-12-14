@@ -54,7 +54,7 @@ try {
     calls.push([req.method(),endpoint]);
     let body=[];
     if(endpoint==="token") body={access_token:"fixture",refresh_token:"fixture-refresh",user:{id:"test",email:"tester@example.test"}};
-    if(endpoint==="user_profiles_view") body=[{id:"test",role:"admin",display_name:"Fixture"}];
+    if(endpoint==="user_profiles_view") body=[{id:"test",role:"admin",active:true,display_name:"Fixture"}];
     if(endpoint==="company_settings") body=[{name_en:"Fixture company", stamp_url:base.href+"fixture-stamp.png"}];
     if(endpoint==="shipments") body=url.searchParams.has("id")?bills.filter(b=>b.id===eq("id")):
       url.searchParams.get("order_no")?.startsWith("like.")?bills:[{atd:null,etd:a.etd}];

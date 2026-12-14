@@ -331,7 +331,7 @@ export function SopCard({ node, shipment, onChange, disabled }) {
         disabled={disabled}
         onChange={e => onChange?.(node.field, e.target.value)}
       >
-        {node.options.map(o => <option key={o.v} value={o.v}>{o.v}</option>)}
+        {node.options.map(o => <option key={o.v} value={o.v}>{o.zh || o.v}</option>)}
       </select>
     </div>
   );

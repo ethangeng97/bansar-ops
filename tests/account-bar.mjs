@@ -12,7 +12,7 @@ const pane = p => p.locator(".oa-panel");
 async function fixture(role, width) {
   const ctx = await browser.newContext({ viewport: {width, height: 820}, serviceWorkers: "block" });
   const user = { id: "test-" + role, email: role + "@example.test" };
-  const profile = { id:user.id, role, display_name: "测试用户", full_name:"旧名称" };
+  const profile = { id:user.id, role, active:true, display_name: "测试用户", full_name:"旧名称" };
   const state = { companyReads:0, noticeReads:0, passwordWrites:0, failMark:false, failRead:false, failCompany:false, requests:[], password:"fixture-current",
     notices: [1,2,3].map(id => ({ id, shipment_id: "shipment-"+id, summary: "测试异动 "+id, created_at:"2026-12-08T05:00:00Z", shipment:{order_no:"TEST-"+id} })) };
   ctx.on("page", p => { p.setDefaultTimeout(8000); p.on("pageerror", e => errors.push(e.message)); });
@@ -59,7 +59,9 @@ async function fixture(role, width) {
   await p.goto(base.href);
   await p.locator("input[name=email]").fill(user.email);
   await p.locator("input[type=password]").fill(state.password);
-  await button(p,"登录").click(); await p.getByRole("heading",{name:"经营看板"}).waitFor();
+  await button(p,"登录 / Sign in").click(); if (role==="customer") await p.getByRole("heading",{name:"Customer workspace"}).waitFor();
+  else if (role==="restricted") await p.getByText("无权访问",{exact:true}).waitFor();
+  else await p.getByRole("heading",{name:"经营看板"}).waitFor();
   return {ctx,p,state};
 }
 const openUser = p => button(bar(p),"我的账号 · 测试用户").click();
@@ -103,19 +105,27 @@ try {
   await button(pane(p),"处理本页全部").click(); await pane(p).getByText("新增异动",{exact:true}).waitFor(); await button(pane(p).getByRole("listitem").filter({hasText:"新增异动"}),"标为已处理").click();
   await pane(p).getByText("暂无未处理异动。").waitFor();
   await closePanel(p); await bar(p).getByRole("link",{name:"官网询盘"}).click(); await p.getByRole("heading",{name:"官网询盘"}).waitFor();
-  await button(bar(p),"退出").click(); await button(p,"登录").waitFor(); await ctx.close();
+  await button(bar(p),"退出").click(); await button(p,"登录 / Sign in").waitFor(); await ctx.close();
   console.log("PASS desktop account, password, organization, roles, language, alerts, enquiries and logout");
 
   for (const role of ["operator","customer","restricted"]) {
-    const {ctx,p,state}=await fixture(role,390); await openUser(p);
+    const {ctx,p,state}=await fixture(role,390);
+    if (role !== "operator") {
+      await p.goto(base.href+"#/partners");
+      await p.getByText(role==="customer" ? "Customer workspace" : "无权访问",{exact:true}).waitFor();
+      assert.equal(await bar(p).count(),0);
+      assert.equal(state.noticeReads,0);
+      await ctx.close(); console.log("PASS external isolation",role); continue;
+    }
+    await openUser(p);
     await button(pane(p),"公司资料").click(); await pane(p).getByText("测试公司抬头").waitFor();
     const box=await pane(p).boundingBox(); assert.ok(box.x>=0 && box.x+box.width<=390); await closePanel(p);
     await openUser(p); await button(pane(p),"我的工作台").click();
     assert.equal(await pane(p).getByRole("link",{name:/用户角色管理/}).count(),0);
     assert.equal(await pane(p).getByRole("link",{name:/官网询盘/}).count(),role==="operator"?1:0);
-    if(role==="restricted") assert.equal(await pane(p).getByRole("link").count(),0);
+
     await closePanel(p);
-    if (role!=="operator") { assert.equal(state.noticeReads,0); assert.equal(await button(bar(p),"船司轨迹异动").count(),0); }
+
     if (role==="operator") {
       await openUser(p); await button(pane(p),"顶栏语言").click(); await button(pane(p),"English").click(); await closePanel(p);
       await p.goto(base.href+"#/partners"); await p.locator(".tms-tb .oa-bar").waitFor();
@@ -123,9 +133,6 @@ try {
       await button(pane(p),"My workspace").click(); const popup=p.waitForEvent("popup");
       await pane(p).getByRole("link",{name:/Shipments/}).click(); const dest=await popup; await dest.waitForURL(/sea_export/); await dest.close();
       assert.match(p.url(),/partners/); await button(bar(p),"Close").click(); await p.getByRole("heading",{name:"经营看板"}).waitFor();
-    }
-    if (role !== "operator") {
-      await p.goto(base.href+"#/partners"); await p.getByText("无权访问",{exact:true}).waitFor();
     }
     await ctx.close(); console.log("PASS mobile", role);
   }

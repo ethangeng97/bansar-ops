@@ -4,7 +4,7 @@ import process from "node:process";
 import { chromium } from "playwright";
 
 const base = new URL(process.env.OPS_TEST_URL || "http://127.0.0.1:4187/");
-const browser = await chromium.launch({ channel: process.env.BROWSER_CHANNEL || undefined });
+const browser = await chromium.launch({ executablePath: process.env.BROWSER_EXECUTABLE, channel: process.env.BROWSER_CHANNEL || undefined });
 const errors = [];
 const button = (el, name) => el.getByRole("button", { name, exact: true });
 const bar = p => p.locator(".oa-bar");
@@ -29,7 +29,7 @@ async function fixture(role, width) {
     } else if (endpoint === "user" && method === "PUT") {
       assert.equal(req.postDataJSON().current_password, state.password); state.password = req.postDataJSON().password;
       state.passwordWrites++; body = user;
-    } else if (endpoint === "user_profiles_view") body = [profile];
+    } else if (endpoint === "ops_my_profile") body = [profile];
     else if (endpoint === "roles" && role === "restricted") body = [{key: role, label:"单证查看", page_access:[], is_internal:false}];
     else if (endpoint === "portal_stats") body = {sop_untouched:{}};
     else if (endpoint === "company_settings") {

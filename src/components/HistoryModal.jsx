@@ -1,6 +1,6 @@
 // ============================================================================
 // HistoryModal — 作业修改历史 audit log 展示
-// 拉 shipments_audit + join user_profiles_view 拿用户名
+// 读取受审计 RLS 保护的作业历史和操作人名称
 // 按 changed_at desc 显示
 // ============================================================================
 import { useState, useEffect } from "react";
@@ -37,23 +37,25 @@ const fmtVal = (v) => {
 
 export default function HistoryModal({ open, onClose, shipmentId }) {
   const [rows, setRows] = useState([]);
-  const [users, setUsers] = useState({});  // id → display name
+  const [error, setError] = useState(false);
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
     if (!open || !shipmentId) return;
     setLoading(true);
-    Promise.all([
-      supabase.from("shipments_audit").select("*")
-        .eq("shipment_id", shipmentId).order("changed_at", { ascending: false }).limit(200),
-      supabase.from("user_profiles_view").select("id, display_name, full_name, email"),
-    ]).then(([{ data: audit }, { data: us }]) => {
-      setRows(audit || []);
-      const m = {};
-      (us || []).forEach(u => { m[u.id] = u.display_name || u.full_name || u.email; });
-      setUsers(m);
-      setLoading(false);
-    });
+    let alive = true;
+    setError(false);
+    setRows([]);
+    supabase.from("ops_shipment_history").select("id, changed_at, changed_by, changes, actor_name")
+      .eq("shipment_id", shipmentId).order("changed_at", { ascending: false }).limit(200)
+      .then(({ data, error }) => {
+        if (!alive) return;
+        setError(Boolean(error));
+        setRows(data || []);
+      })
+      .catch(() => { if (alive) setError(true); })
+      .finally(() => { if (alive) setLoading(false); });
+    return () => { alive = false; };
   }, [open, shipmentId]);
 
   if (!open) return null;
@@ -69,6 +71,8 @@ export default function HistoryModal({ open, onClose, shipmentId }) {
     <ModalShell title={`📜 修改历史（${rows.length} 条，最多 200）`} width={880} zIndex={1000} onClose={onClose}>
           {loading ? (
             <div style={{ padding: 24, textAlign: "center", color: "#888" }}>加载中…</div>
+          ) : error ? (
+            <div role="alert" style={{ padding: 24 }}>修改历史读取失败，请关闭后重试。</div>
           ) : rows.length === 0 ? (
             <div style={{ padding: 24, textAlign: "center", color: "#888" }}>暂无历史</div>
           ) : (
@@ -81,7 +85,7 @@ export default function HistoryModal({ open, onClose, shipmentId }) {
                     <div style={{ fontSize: 11, color: "#666", marginBottom: 6, fontFamily: "Consolas,monospace" }}>
                       {fmtTime(r.changed_at)}
                       <span style={{ marginLeft: 12, color: "#1990ff", fontWeight: 600 }}>
-                        {users[r.changed_by] || "(系统)"}
+                        {r.actor_name || r.changed_by || "(系统)"}
                       </span>
                       <span style={{ marginLeft: 12, color: "#888" }}>{cols.length} 处变化</span>
                     </div>

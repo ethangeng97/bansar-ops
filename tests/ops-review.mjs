@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import process from "node:process";
 import { chromium } from "playwright";
 const base = new URL(process.env.OPS_TEST_URL || "http://127.0.0.1:4193/");
-const browser = await chromium.launch({channel:process.env.BROWSER_CHANNEL || "chrome"});
+const browser = await chromium.launch({executablePath:process.env.BROWSER_EXECUTABLE,channel:process.env.BROWSER_CHANNEL});
 const errors=[];
 const b=(p,name)=>p.getByRole("button",{name,exact:true});
 const shot=async(p,name)=>{ if(process.env.OPS_SHOTS) await p.screenshot({path:process.env.OPS_SHOTS+"/"+name+".png"}); };
@@ -32,7 +32,7 @@ async function fixture(role,hash,width=1120) {
     calls.push(endpoint);
     let body=[];
     if(endpoint==="token") body={access_token:"fixture",refresh_token:"fixture-refresh",user};
-    if(endpoint==="user_profiles_view") body=role==="missing" ? [] : [profile];
+    if(endpoint==="ops_my_profile") body=role==="missing" ? [] : [profile];
     if(endpoint==="ops_review_board") body={rows:[r,extra],accounts:staff?accounts:[]};
     if(endpoint==="sample.pdf") return route.fulfill({contentType:"application/pdf",body:"test"});
     if(endpoint==="shipments" && staff) body=[{id:"master",order_no:"BS2612051",shipment_type:"Console",vessel:r.vessel,voyage:r.voyage,pol:r.pol,lifecycle:"处理中"}];
@@ -64,7 +64,7 @@ try {
     await approve.waitFor();
     assert.ok(await approve.isDisabled());
     assert.equal(await p.locator(".oa-bar").count(),0);
-    assert.ok(calls.every(c=>["token","user_profiles_view","ops_review_board"].includes(c)));
+    assert.ok(calls.every(c=>["token","ops_my_profile","ops_review_board"].includes(c)));
     assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
     if (en) {
       await p.getByText("Partly paid").waitFor();

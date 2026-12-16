@@ -27,22 +27,40 @@ export default function UserRolesList({ user, onBack }) {
   const [users, setUsers] = useState([]);
   const [customers, setCustomers] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState(false);
+  const [cursor, setCursor] = useState(null);
+  const [forward, setForward] = useState(null);
+  const [back, setBack] = useState([]);
   const [showAccount, setShowAccount] = useState(false);
   const [resetUser, setResetUser] = useState(null);
   const [editUser, setEditUser] = useState(null); // 编辑用户信息
   const [editRole, setEditRole] = useState(null); // role row or {} for new
 
-  const load = async () => {
+  const load = async (after = cursor, history = back) => {
     setLoading(true);
-    const [{ data: r }, { data: u }, { data: c }] = await Promise.all([
-      supabase.from("roles").select("*").order("sort"),
-      supabase.from("user_profiles_view").select("*"),
-      supabase.from("customers").select("id, name").order("name"),
-    ]);
-    setRoles(r || []);
-    setUsers(u || []);
-    setCustomers(c || []);
-    setLoading(false);
+    setLoadError(false);
+    setUsers([]);
+    try {
+      const [{ data: r, error: re }, { data: c, error: ce }] = await Promise.all([
+        supabase.from("roles").select("*").order("sort"),
+        supabase.from("customers").select("id, name").order("name"),
+      ]);
+      if (re || ce) throw new Error("role or customer directory failed");
+      setRoles(r || []);
+      setCustomers(c || []);
+      const result = await supabase.api("/functions/v1/admin-user-management", {
+        method: "POST", body: JSON.stringify({ action: "list", after }),
+      });
+      if (!Array.isArray(result?.users)) throw new Error("account list unavailable");
+      setUsers(result.users);
+      setCursor(after);
+      setForward(result.next ?? null);
+      setBack(history);
+    } catch {
+      setLoadError(true);
+    } finally {
+      setLoading(false);
+    }
   };
   useEffect(() => { load(); /* eslint-disable-next-line */ }, []);
 
@@ -103,7 +121,10 @@ export default function UserRolesList({ user, onBack }) {
           ))}
         </div>
 
-        {loading ? <div style={{ padding: 30, textAlign: "center", color: "#888" }}>加载中...</div> : tab === "users" ? (
+        {loading ? <div style={{ padding: 30, textAlign: "center", color: "#888" }}>加载中...</div> : tab === "users" ? loadError ? (
+          <div role="alert" style={{padding: 20}}>账号列表读取失败。 <button onClick={() => load()}>重试</button></div>
+        ) : (
+          <>
           <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12 }}>
             <thead>
               <tr style={{ background: "#fafafa", color: "#444" }}>
@@ -132,6 +153,11 @@ export default function UserRolesList({ user, onBack }) {
               ))}
             </tbody>
           </table>
+          <div style={{display:"flex", justifyContent:"flex-end", gap:8, padding:12}}>
+            <button disabled={!back.length} onClick={() => load(back.at(-1), back.slice(0, -1))}>上一页</button>
+            <button disabled={!forward} onClick={() => load(forward, [...back, cursor])}>下一页</button>
+          </div>
+          </>
         ) : (
           <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 12 }}>
             <thead>

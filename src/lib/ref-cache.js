@@ -80,10 +80,9 @@ const fetchers = {
       }),
 
   staff: () =>
-    supabase.from("user_profiles_view")
-      .select("id, email, role, full_name, display_name, active")
-      .eq("active", true)
-      .then(({ data }) => data || []),
+    supabase.from("ops_staff_directory")
+      .select("id, role, label")
+      .then(({ data }) => (data || []).map(({id, role, label}) => ({id, role, label, display_name: label}))),
 
   pkg_units: () =>
     supabase.from("pkg_units")

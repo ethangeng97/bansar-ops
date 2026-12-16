@@ -87,7 +87,7 @@ export default function App() {
       try {
         const s = supabase.getSession();
         if (s?.access_token && s?.user?.id) {
-          const { data } = await supabase.from("user_profiles_view").select("*").eq("id", s.user.id).single();
+          const { data } = await supabase.from("ops_my_profile").select("id,role,full_name,customer_name,active,display_name,company_name").eq("id", s.user.id).single();
           const profile = data;
           if (!profile?.role || profile.id !== s.user.id || profile.active !== true) {
             supabase.auth.signOut();
